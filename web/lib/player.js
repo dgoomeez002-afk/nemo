@@ -34,7 +34,8 @@ export function play(media) {
   const problem = h('div', { class: 'problem', hidden: true });
   const about = div('pabout', h('small', {}, 'Estás viendo'), webUrl(media.logo) ? h('img', { class: 'logo', src: media.logo, alt: name, onerror: e => e.target.replaceWith(h('strong', {}, name)) }) : h('strong', {}, name),
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
-  const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges), nowAt);
+  const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
+    tv ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), nowAt);
   const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
   const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, sheet, problem);
@@ -205,6 +206,7 @@ export function play(media) {
 
   // ---------- otros reproductores, errores y cierre ----------
   async function external() {
+    engine.pause();
     if (native?.open) { if (await native.open(url, media.title)) toast('No hay otro reproductor instalado. Prueba con VLC.'); return; }
     if (iOS) return location.assign('vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url));
     const u = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${media.title.replace(/[\r\n]/g, ' ')}\n${url}\n`], { type: 'audio/x-mpegurl' }));
