@@ -1,7 +1,7 @@
 // Guarda solo la interfaz. Nunca cachea vídeo, API ni claves.
-const CACHE = 'nemo-24';
+const CACHE = 'nemo-25';
 const SHELL = ['./', 'styles.css', 'app.js', 'compat.js', 'lib/dom.js', 'lib/store.js', 'lib/http.js', 'lib/tmdb.js', 'lib/alldebrid.js',
-  'lib/addons.js', 'lib/nav.js', 'lib/player.js', 'lib/engine.js', 'lib/chapters.js', 'lib/subs.js', 'lib/update.js', 'lib/quality.js', 'lib/available.js', 'lib/skip.js', 'lib/color.js', 'lib/profiles.js', 'lib/backup.js', 'lib/probe.js', 'vendor/hls.min.js', 'vendor/qrcode.js', 'vendor/bricolage.woff2', 'icons/192.png', 'manifest.webmanifest'];
+  'lib/addons.js', 'lib/nav.js', 'lib/player.js', 'lib/engine.js', 'lib/desk.js', 'lib/chapters.js', 'lib/subs.js', 'lib/update.js', 'lib/quality.js', 'lib/available.js', 'lib/skip.js', 'lib/color.js', 'lib/profiles.js', 'lib/backup.js', 'lib/probe.js', 'vendor/hls.min.js', 'vendor/qrcode.js', 'vendor/bricolage.woff2', 'icons/192.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

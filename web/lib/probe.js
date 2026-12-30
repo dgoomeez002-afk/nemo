@@ -6,7 +6,7 @@ const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.p
 let hevc = null;
 const canHevc = () => hevc ??= !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L153.B0"');
 // 0: debería ir bien o no se sabe. 1: puede salir sin sonido. 2: puede no abrirse. En la tele decide su reproductor.
-export function fit(s, where = { tv: !!native?.load, apple: apple(), hevc: canHevc() }) {
+export function fit(s, where = { tv: !!(native?.load || native?.media), apple: apple(), hevc: canHevc() }) {
   if (where.tv) return 0;
   let path = ''; try { path = decodeURIComponent(new URL(s.url).pathname); } catch { /* sin nombre */ }
   const t = [s.name, s.description, s.title, s.behaviorHints?.filename, path].filter(Boolean).join(' '), has = r => r.test(t), mp4 = has(/\.(mp4|m4v|mov|m3u8)\b/i);

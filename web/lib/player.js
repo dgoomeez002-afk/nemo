@@ -4,6 +4,7 @@ import { native, http, bytes, frame } from './http.js';
 import { cues, pick } from './subs.js';
 import { chapters } from './chapters.js';
 import { androidEngine, webEngine, language } from './engine.js';
+import { deskEngine } from './desk.js';
 import { probe } from './probe.js';
 import * as store from './store.js';
 
@@ -47,7 +48,7 @@ export function play(media) {
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
   const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, upBox, sheet, problem);
   document.body.append(box); document.documentElement.classList.add('playing');
-  const engine = tv ? androidEngine(state) : webEngine(state, box);
+  const engine = tv ? androidEngine(state) : native?.media ? deskEngine(state, box) : webEngine(state, box);
 
   // ---------- estado ----------
   function state(n) {
@@ -118,7 +119,7 @@ export function play(media) {
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
     const k = (media.skips || []).find(x => t >= x.start && t < x.end - 1); const soon = upcoming(t, d); skip.hidden = !k || mode !== '' || soon; if (k) { skip.textContent = k.label; skip.dataset.to = k.end; }
-    const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : ''; if (text.textContent !== say) text.textContent = say;
+    const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : engine.say?.(t) || ''; if (text.textContent !== say) text.textContent = say;
     badge();
     if (sleepAt && Date.now() > sleepAt) { sleep = sleepAt = 0; engine.pause(); toast('Temporizador: vídeo en pausa.'); }
   }
@@ -143,7 +144,7 @@ export function play(media) {
     busy = false;
   }
   async function shoot(t) {
-    if (tv) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
+    if (native?.frame) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
     const until = (ev, ms, start) => new Promise((ok, ko) => { eye.addEventListener(ev, ok, { once: true }); eye.addEventListener('error', ko, { once: true }); setTimeout(ko, ms); start?.(); });
     if (!eye) { eye = h('video', { muted: true, playsinline: true, preload: 'auto' }); eye.muted = true; await until('loadeddata', 8000, () => { eye.src = url; }); }
     await until('seeked', 6000, () => { eye.currentTime = Math.min(t, s.dur - .5); });
@@ -193,7 +194,7 @@ export function play(media) {
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
       tv || store.kid() ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
-      tv || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si se podría ver aquí sin otro reproductor', false, check),
+      tv || native?.media || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si se podría ver aquí sin otro reproductor', false, check),
       !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
   function panel() {
@@ -278,8 +279,8 @@ export function play(media) {
     if (!problem.hidden) return;
     if (tv) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
-    problem.replaceChildren(h('h2', {}, 'Este navegador no puede con el vídeo'), h('p', {}, 'Suele pasar con archivos MKV o audio DTS y Dolby. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en VLC, que sí los admite.')),
-      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, store.kid() ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
+    problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'Suele pasar con archivos MKV o audio DTS y Dolby. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en VLC, que sí los admite.')),
+      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, native?.media || store.kid() ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
     problem.hidden = false; problem.querySelector('button').focus();
   }
   function close(moving) {
@@ -290,7 +291,7 @@ export function play(media) {
   }
   box.close = close; box.back = goBack;
   // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
-  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido: el audio de este vídeo no es compatible aquí. Prueba otra fuente' + (store.kid() ? '.' : ' u otro reproductor.')); };
+  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido: el audio de este vídeo no es compatible aquí. Prueba otra fuente' + (store.kid() ? '.' : ' u otro reproductor.')); };
   const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); } }, () => {});

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as media from './media.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(HERE, 'web'), smoke = process.argv.includes('--smoke');
 const isWeb = u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
@@ -29,6 +30,12 @@ ipcMain.handle('bytes', async (e, { url, start, length, headers }) => {
     return { status: 206, text: Buffer.from(await r.arrayBuffer()).toString('base64') };
   } catch { return { status: 0, text: '' }; } finally { clearTimeout(t); }
 });
+// Motor propio (media.js).
+ipcMain.handle('media-probe', async (e, url, headers) => { mine(e); try { return await media.probe(url, headers); } catch (x) { return { error: String(x.message) }; } });
+ipcMain.handle('media-open', async (e, o) => { mine(e); try { return await media.open(o, (id, cues) => { if (!e.sender.isDestroyed()) e.sender.send('cues', id, cues); }); } catch (x) { return { error: String(x.message) }; } });
+ipcMain.handle('media-close', (e, id) => { mine(e); media.close(id); });
+ipcMain.handle('media-frame', async (e, { url, second, headers }) => { mine(e); try { return { status: 200, text: await media.frame(url, second, headers) }; } catch { return { status: 0, text: '' }; } });
+app.on('will-quit', media.closeAll);
 // Abre el vídeo en el programa que Windows tenga para listas .m3u (por ejemplo, VLC).
 ipcMain.handle('open', async (e, { url, title }) => {
   mine(e); if (!isWeb(url)) return 'Enlace no válido';
@@ -77,6 +84,7 @@ ipcMain.handle('update', async (e, tag) => {
 app.whenReady().then(async () => {
   if (!smoke) setTimeout(() => takeOver().catch(() => {}), 1500);
   protocol.handle('nemo', req => {
+    const stream = /^\/__media\/([0-9a-f-]{36})$/.exec(new URL(req.url).pathname); if (stream) return media.response(stream[1]);
     const f = path.normalize(path.join(WEB, decodeURIComponent(new URL(req.url).pathname)));
     if (!f.startsWith(WEB + path.sep)) return new Response('', { status: 404 });
     return net.fetch(pathToFileURL(f).href);

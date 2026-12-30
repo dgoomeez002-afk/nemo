@@ -8,5 +8,5 @@
     "dist": "npm run web && electron-builder --win portable --publish never"
   },
   "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" },
-  "build": { "appId": "app.nemo.desktop", "files": ["main.js", "preload.cjs", "web/**"], "win": { "icon": "web/icons/512.png" }, "portable": { "artifactName": "Nemo-PC.exe" } }
+  "build": { "appId": "app.nemo.desktop", "files": ["main.js", "media.js", "preload.cjs", "web/**"], "extraResources": [{ "from": "ffmpeg", "to": "ffmpeg" }], "win": { "icon": "web/icons/512.png" }, "portable": { "artifactName": "Nemo-PC.exe" } }
 }
