@@ -21,7 +21,9 @@ Para la web: **Settings → Pages → Source: GitHub Actions** y después ejecut
 
 ## Configurar
 
-En **Ajustes**: conecta AllDebrid con el código PIN, pon tu clave gratuita de TMDB y pega la dirección `manifest.json` de cada addon. En la tele es más cómodo escribir con el teclado de la app Google TV del móvil.
+En **Ajustes**: conecta AllDebrid con el código PIN, pon tu clave gratuita de TMDB y pega la dirección `manifest.json` de cada addon. En la tele, elige **Mostrar código QR** y hazlo todo desde el móvil, conectado a la misma wifi.
+
+Esa página la sirve la propia tele por HTTP dentro de tu red, solo mientras se ve el código. Úsala en una wifi de confianza.
 
 Las claves se guardan cifradas en cada dispositivo. No las subas nunca a este repositorio.
 

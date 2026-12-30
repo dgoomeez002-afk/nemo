@@ -11,7 +11,7 @@ android {
         versionName '1.0.0'
     }
     // La interfaz es la misma carpeta web que usan el PC y el iPhone.
-    sourceSets { main { assets.srcDirs = ['../../web'] } }
+    sourceSets { main { assets.srcDirs = ['src/main/assets', '../../web'] } }
     signingConfigs {
         nemo {
             if (store) {

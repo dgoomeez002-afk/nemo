@@ -1,4 +1,4 @@
-import { h, toast, webUrl, size } from './lib/dom.js';
+import { h, toast, webUrl, size, qr } from './lib/dom.js';
 import { native } from './lib/http.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
@@ -41,7 +41,7 @@ function home(mine) {
   const watching = store.watching(), rows = [...(store.secret('tmdb') ? tmdb.rows() : []), ...ext.rows()];
   view.replaceChildren(...[
     watching.length && shelf('Seguir viendo', watching.map(resumeCard)),
-    !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link('#/ajustes', 'Abrir Ajustes', 'main')),
+    !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
   ].filter(Boolean));
 }
@@ -154,6 +154,48 @@ async function debrid(mine) {
   draw('');
 }
 
+async function waitPin(p, mine) {
+  const end = Date.now() + p.expires_in * 1000;
+  while (mine === turn && Date.now() < end) {
+    await new Promise(r => setTimeout(r, 5000)); if (mine !== turn) return false;
+    const c = await ad.pinCheck(p);
+    if (c.activated && c.apikey) { await store.setSecret('alldebrid', c.apikey); return true; }
+  }
+  return false;
+}
+
+// Solo en la tele: sirve una página en la red de casa para configurar todo desde el móvil.
+function phone(mine) {
+  const url = native?.setupStart?.();
+  if (!url) return view.replaceChildren(note('No hay red local', 'Conecta la tele a la misma wifi que el móvil y vuelve a intentarlo.', h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/ajustes', 'Ajustes')));
+  const state = h('ul', { class: 'state' });
+  const now = () => ({ tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name) });
+  const draw = () => { const s = now(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); return s; };
+  let pin = null;
+  const act = {
+    state: draw,
+    tmdb: async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); toast('TMDB conectado.'); return draw(); },
+    addon: async v => { const { name } = await ext.install(v); toast(name + ' añadido.'); return { ...draw(), added: name }; },
+    alldebrid: async () => {
+      if (!pin) {
+        pin = await ad.pinStart();
+        waitPin(pin, mine).then(ok => { if (ok) { toast('AllDebrid conectado.'); draw(); } }, e => toast(e.message)).finally(() => { pin = null; });
+      }
+      return { pin: pin.pin, url: webUrl(pin.user_url) || 'https://alldebrid.com/pin/' };
+    },
+  };
+  globalThis.__remote = async (id, text) => {
+    let out;
+    try { const q = JSON.parse(text); if (mine !== turn || !act.hasOwnProperty(q.action)) throw new Error('Vuelve a escanear el código.'); out = await act[q.action](String(q.value || '').trim()); }
+    catch (e) { out = { error: e.message }; }
+    native.setupReply(id, JSON.stringify(out));
+  };
+  view.replaceChildren(h('h1', {}, 'Configura con el móvil'), h('div', { class: 'pair' }, qr(url), h('div', { class: 'stack' },
+    h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás pegar tus addons y tu clave de TMDB, y conectar AllDebrid.'),
+    h('p', { class: 'facts' }, url), state, h('div', { class: 'actions' }, link('#/', 'Listo', 'main'), link('#/ajustes', 'Ajustes')))));
+  draw();
+}
+
 function settings(mine) {
   const again = () => mine === turn && settings(mine);
   const adBox = h('div', { class: 'box' });
@@ -167,13 +209,10 @@ function settings(mine) {
   async function pin() {
     adBox.replaceChildren(busy('Pidiendo un código…'));
     try {
-      const p = await ad.pinStart(), end = Date.now() + p.expires_in * 1000, site = webUrl(p.base_url) || 'https://alldebrid.com/pin/';
-      adBox.replaceChildren(h('p', {}, 'Entra en ', h('a', { href: webUrl(p.user_url) || site, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'), h('p', { class: 'pin' }, p.pin), busy('Esperando tu confirmación…'));
-      while (mine === turn && Date.now() < end) {
-        await new Promise(r => setTimeout(r, 5000)); if (mine !== turn) return;
-        const c = await ad.pinCheck(p);
-        if (c.activated && c.apikey) { await store.setSecret('alldebrid', c.apikey); toast('AllDebrid conectado.'); return again(); }
-      }
+      const p = await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site;
+      adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
+        h('div', { class: 'pair' }, tv ? qr(full) : null, h('p', { class: 'pin' }, p.pin)), busy('Esperando tu confirmación…'));
+      if (await waitPin(p, mine)) { toast('AllDebrid conectado.'); return again(); }
       if (mine === turn) { toast('El código ha caducado. Pide otro.'); adForm(); }
     } catch (e) { if (mine === turn) { toast(e.message); adForm(); } }
   }
@@ -187,6 +226,7 @@ function settings(mine) {
     : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: se pide en themoviedb.org, en Ajustes, API.'),
       form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
   view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'settings' },
+    native?.setupStart ? h('section', {}, h('h2', {}, 'Desde el móvil'), h('p', {}, 'Escanea un código QR y pega ahí tus addons y claves, sin escribir con el mando.'), link('#/movil', 'Mostrar código QR', 'main')) : null,
     h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
       ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
@@ -199,11 +239,11 @@ function settings(mine) {
 
 // ---------- navegación ----------
 function route() {
-  closePlayer();
+  closePlayer(); native?.setupStop?.();
   const mine = ++turn, [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   document.getElementById('nav').replaceChildren(...tabs.map(([href, t]) => h('a', { href, 'aria-current': href === '#/' + p ? 'page' : null }, t)));
   scrollTo(0, 0);
-  const run = { '': home, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings }[p] || home;
+  const run = { '': home, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 globalThis.__back = () => { if (closePlayer()) return true; if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };

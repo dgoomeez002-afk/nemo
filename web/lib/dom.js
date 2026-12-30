@@ -11,6 +11,13 @@ export function h(tag, props = {}, ...kids) {
   el.append(...kids.flat(9).filter(x => x != null && x !== false && x !== ''));
   return el;
 }
+export function qr(text) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), k = 8, c = h('canvas', { class: 'qr', width: (n + 8) * k, height: (n + 8) * k, role: 'img', 'aria-label': 'Código QR' }), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
+  return c;
+}
 let timer;
 export function toast(msg) {
   const t = document.getElementById('toast');

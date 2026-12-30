@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private static final int PLAYER = 1, MAX_BODY = 16 * 1024 * 1024;
     private final ExecutorService pool = Executors.newFixedThreadPool(8);
     private WebView web;
+    private SetupServer setup;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
@@ -84,7 +85,10 @@ public class MainActivity extends Activity {
         web.requestFocus();
     }
 
+    private synchronized void closeSetup() { if (setup != null) setup.stop(); setup = null; }
+
     @Override protected void onDestroy() {
+        closeSetup();
         pool.shutdownNow();
         web.destroy();
         web = null;
@@ -92,6 +96,23 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** Abre la página para el móvil y devuelve su dirección, o "" si no hay red local. */
+        @JavascriptInterface public String setupStart() {
+            synchronized (MainActivity.this) {
+                closeSetup();
+                try (InputStream in = getAssets().open("phone.html")) {
+                    setup = new SetupServer(read(in).getBytes("UTF-8"), (id, json) -> js("__remote(" + id + "," + JSONObject.quote(json) + ")"));
+                    String url = setup.url();
+                    if (url != null) return url;
+                } catch (Exception ignored) { }
+                closeSetup();
+                return "";
+            }
+        }
+        @JavascriptInterface public void setupStop() { closeSetup(); }
+        @JavascriptInterface public void setupReply(int id, String json) {
+            synchronized (MainActivity.this) { if (setup != null) setup.reply(id, json); }
+        }
         @JavascriptInterface public void keyboard() {
             runOnUiThread(() -> ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(web, 0));
         }

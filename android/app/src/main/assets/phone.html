@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#08191f"><title>Configurar Nemo</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:28px 20px 60px;background:#08191f;color:#eef5f0;font:17px/1.5 system-ui,sans-serif;display:grid;gap:36px;grid-template-columns:minmax(0,1fr)}
+h1,h2,p,ul{margin:0}h1{font-size:2rem;line-height:1.1}h2{font-size:1.25rem}section,form,header{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}p,li{color:#a3c0c4}a{color:#eab558}
+input,button,.btn{font:inherit;width:100%;min-height:50px;padding:11px 16px;border-radius:10px;border:1px solid #2c5461;background:#12303a;color:#eef5f0}input::placeholder{color:#a3c0c4}
+button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:700;text-align:center;text-decoration:none}button:disabled{opacity:.6}:focus-visible{outline:3px solid #eab558;outline-offset:3px}
+.ok{color:#8fe0b0}.bad{color:#ffb4a4}ul{padding-left:20px;overflow-wrap:anywhere}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Configurar Nemo</h1><p>Lo que guardes aquí pasa a la tele al momento. Deja el código QR en pantalla hasta terminar.</p><p id="off" class="bad" role="alert" hidden>La tele no responde. Vuelve a abrir el código QR en Nemo y escanéalo otra vez.</p></header>
+<section><h2>AllDebrid</h2><p id="ad">Comprobando…</p><button id="adgo" hidden>Conectar AllDebrid</button><a id="adlink" class="btn" target="_blank" rel="noopener noreferrer" hidden>Abrir AllDebrid y confirmar</a></section>
+<section><h2>TMDB</h2><p id="tm">Comprobando…</p><form id="tmf"><input id="tmv" type="password" autocomplete="off" aria-label="Clave de TMDB" placeholder="Clave de TMDB"><button>Guardar clave</button></form><p><a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Conseguir mi clave gratuita</a></p></section>
+<section><h2>Addons</h2><ul id="list"></ul><form id="exf"><input id="exv" type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dirección del addon" placeholder="https://…/manifest.json"><button>Añadir addon</button></form><p id="exm" role="status"></p></section>
+<script>
+const $ = id => document.getElementById(id);
+async function ask(q) {
+  let r;
+  try { r = await (await fetch(location.pathname + '/api', { method: 'POST', body: JSON.stringify(q) })).json(); $('off').hidden = true; }
+  catch { $('off').hidden = false; throw new Error('La tele no responde.'); }
+  if (r.error) throw new Error(r.error);
+  return r;
+}
+const say = (el, text, cls) => { el.textContent = text; el.className = cls || ''; };
+function show(s) {
+  if (s.alldebrid) { say($('ad'), 'Conectado.', 'ok'); $('adgo').hidden = $('adlink').hidden = true; }
+  else if ($('adlink').hidden) { say($('ad'), 'Se confirma en la web de AllDebrid, sin escribir tu contraseña aquí.'); $('adgo').hidden = false; }
+  if (s.tmdb) say($('tm'), 'Conectado. Pega otra clave si quieres cambiarla.', 'ok'); else if (!$('tm').className) say($('tm'), 'Da carátulas, sinopsis y temporadas.');
+  $('list').replaceChildren(...s.addons.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
+}
+function form(f, input, out, action, done) {
+  f.onsubmit = async e => {
+    e.preventDefault(); const value = input.value.trim(), b = f.querySelector('button'); if (!value) return;
+    b.disabled = true; say(out, 'Comprobando…');
+    try { const s = await ask({ action, value }); input.value = ''; show(s); say(out, done(s), 'ok'); } catch (x) { say(out, x.message, 'bad'); }
+    b.disabled = false;
+  };
+}
+form($('tmf'), $('tmv'), $('tm'), 'tmdb', () => 'Conectado. Ya puedes ver el catálogo.');
+form($('exf'), $('exv'), $('exm'), 'addon', s => s.added + ' añadido.');
+$('adgo').onclick = async () => {
+  $('adgo').disabled = true;
+  try { const r = await ask({ action: 'alldebrid' }); $('adlink').href = r.url; $('adlink').hidden = false; $('adgo').hidden = true; say($('ad'), 'Si te lo pide, el código es ' + r.pin + '. Confirma y vuelve a esta página.'); }
+  catch (x) { say($('ad'), x.message, 'bad'); }
+  $('adgo').disabled = false;
+};
+const refresh = () => document.hidden || ask({ action: 'state' }).then(show, () => {});
+refresh(); setInterval(refresh, 4000); document.addEventListener('visibilitychange', refresh);
+</script></body></html>
