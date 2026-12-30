@@ -68,6 +68,20 @@ export function rows(type, seen) {
 }
 export const search = q => list('/search/multi', null, { query: q });
 
+// Último episodio emitido de cada serie, si es de este mes y no se ha abierto.
+const aired = new Map();
+export async function fresh(shows, opened) {
+  const out = await Promise.all(shows.map(async t => {
+    try {
+      let x = aired.get(t.id);
+      if (!x || Date.now() - x.at > 3 * 3600e3) { const d = await api('/tv/' + t.id.slice(5), { append_to_response: 'external_ids' }); x = { at: Date.now(), e: d.last_episode_to_air, sid: d.external_ids?.imdb_id || t.id }; aired.set(t.id, x); }
+      const e = x.e, days = e ? (Date.now() - Date.parse(e.air_date)) / 864e5 : -1; if (!e?.season_number || !(days >= 0 && days <= 30)) return null;
+      const label = `T${e.season_number} E${e.episode_number}`; if (opened(t.id, label) || !await allowed(t)) return null;
+      return { ...t, label, date: e.air_date, vid: `${x.sid}:${e.season_number}:${e.episode_number}` };
+    } catch { return null; }
+  }));
+  return out.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
+}
 const cache = new Map();
 export const forget = () => cache.clear(); // al cambiar de perfil
 export function meta(type, id) {

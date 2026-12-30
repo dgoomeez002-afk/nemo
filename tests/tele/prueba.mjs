@@ -47,5 +47,13 @@ console.log('teclas', await js('JSON.stringify(KE)')); ok('mantener OK abre el m
 await key('KEYCODE_BACK'); await wait(500); ok('Atrás cierra el menú', await js("!document.querySelector('.pop')&&!!document.querySelector('.resume')"));
 adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); await key('KEYCODE_DPAD_CENTER'); await wait(800);
 ok('quita de Inicio', await js("!document.querySelector('.resume')"));
+// Series: recuerda el audio y pasa solo al siguiente episodio.
+await js(`import('/lib/player.js').then(m=>{const ep=n=>({url:'http://10.0.2.2:8000/v.mkv?'+n,title:'Serie E'+n,heading:'Serie',episode:'T1 E'+n,series:true,key:'s:1:'+n,skips:[],subtitles:[],info:{type:'series',id:'tmdb:77',title:'Serie',sub:'T1 E'+n},next:n<3?async()=>ep(n+1):null,onnext:x=>go(x)});const go=x=>{m.play(x);const f=window.__player;window.__player=s=>{window.S=s;f(s)}};window.S=null;localStorage['nemo.tracks']=JSON.stringify({'tmdb:77':{audio:{lang:'en',label:''},text:{lang:'es',label:''}}});go(ep(1));return 1})`);
+const inEp = n => async () => { const x = await state(); return x?.playing && x.pos > 1 && (await text('.pep')).includes('E' + n) && x; };
+s = await until('la serie', inEp(1)); await wait(2500); s = await state(); ok('recuerda audio y subtítulos', s.audio.find(a => a.on)?.lang.startsWith('en') && s.text.some(t => t.on));
+await js("NemoNative.player('seek',160,0);0"); await until('el aviso', () => js("!document.querySelector('.upnext').hidden")); await wait(500); shot('8-siguiente');
+await key('KEYCODE_DPAD_CENTER'); s = await until('el episodio 2', inEp(2)); ok('OK pasa al episodio 2, desde el principio (' + s.pos.toFixed(0) + ' s)', s.pos < 30);
+await js("NemoNative.player('seek',176,0);0"); s = await until('el episodio 3', inEp(3)); ok('al acabar pasa solo al 3', s.pos < 30); await wait(2500); s = await state(); ok('sigue con el mismo audio', s.audio.find(a => a.on)?.lang.startsWith('en')); shot('9-solo');
+await js("NemoNative.player('seek',176,0);0"); ok('el último cierra', await until('que cierre', () => js("!document.querySelector('.player')")));
 ok('sin errores de la interfaz ' + errors.join(' | '), !errors.length);
 process.exit();

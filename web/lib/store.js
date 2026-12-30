@@ -63,7 +63,51 @@ export function saveProfile(p) {
 }
 export function removeProfile(id) {
   write('nemo.profiles', profiles().filter(p => p.id !== id));
-  for (const n of ['list', 'progress', 'prefs']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+  for (const n of ['list', 'progress', 'prefs', 'tracks', 'used']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+}
+// Tiempo de vídeo de hoy en un perfil infantil con límite (minutos al día). Infinity si no tiene.
+const today = () => new Date().toLocaleDateString('sv');
+const used = () => { const u = read(own('used'), null); return u?.day === today() ? u.sec : 0; };
+export const timeLeft = () => { const p = profile(); return p.kid && p.limit ? p.limit * 60 - used() : Infinity; };
+export const addUse = sec => write(own('used'), { day: today(), sec: used() + sec });
+// Audio y subtítulos elegidos en cada serie.
+export const tracks = id => read(own('tracks'), {})[id] || {};
+export function setTracks(id, v) { const all = read(own('tracks'), {}), old = all[id]; delete all[id]; all[id] = { ...old, ...v }; write(own('tracks'), Object.fromEntries(Object.entries(all).slice(-150))); }
+
+// ---------- copia de los perfiles, para otro aparato ----------
+// No lleva claves, cuentas ni addons. El tamaño de la interfaz es de cada aparato y tampoco va.
+const PARTS = ['list', 'progress', 'prefs', 'tracks'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
+export function dump() {
+  const data = {};
+  for (const { id } of profiles()) {
+    const d = data[id || '-'] = {}; for (const n of PARTS) d[n] = read(own(n, id), n === 'list' ? [] : {});
+    d.progress = Object.fromEntries(Object.entries(d.progress).sort((a, b) => b[1].at - a[1].at).slice(0, 150)); delete d.prefs.width;
+  }
+  return { nemo: 1, profiles: profiles(), data };
+}
+// Comprueba una copia que llega de fuera y devuelve solo lo que Nemo entiende.
+export function checkDump(o) {
+  const bad = () => { throw new Error('Esa copia no es de Nemo o está dañada.'); };
+  if (o?.nemo !== 1 || !Array.isArray(o.profiles) || !plainObject(o.data)) bad();
+  const text = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', ids = new Set();
+  const people = o.profiles.slice(0, 20).filter(p => plainObject(p) && /^[a-z0-9]{0,20}$/.test(p.id) && !ids.has(p.id) && ids.add(p.id)).map(p => ({ id: p.id, name: text(p.name, 20).trim() || 'Perfil', face: text(p.face, 30000), kid: [7, 12].includes(p.kid) ? p.kid : 0,
+    ...(p.kid && p.limit > 0 && p.limit <= 600 ? { limit: +p.limit } : {}), ...(!p.kid && plainObject(p.pin) && text(p.pin.hash, 80) ? { pin: { salt: text(p.pin.salt, 40), hash: text(p.pin.hash, 80) } } : {}) }));
+  if (!people.some(p => !p.kid)) bad();
+  const data = {};
+  for (const { id } of people) {
+    const d = o.data[id || '-'] || {}, obj = v => plainObject(v) ? v : {};
+    data[id || '-'] = { list: (Array.isArray(d.list) ? d.list : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000),
+      progress: Object.fromEntries(Object.entries(obj(d.progress)).filter(([, x]) => plainObject(x) && x.pos >= 0 && x.dur > 0 && x.at > 0).slice(0, 400)),
+      prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))) };
+  }
+  return { nemo: 1, profiles: people, data };
+}
+export function restore(o) {
+  o = checkDump(o); const width = pref('width'), before = profiles();
+  for (const { id } of before) for (const n of [...PARTS, 'used']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+  let ok = write('nemo.profiles', o.profiles);
+  for (const { id } of o.profiles) { const d = o.data[id || '-']; if (width) d.prefs.width = width; for (const n of PARTS) ok = write(own(n, id), d[n]) && ok; }
+  if (!ok) throw new Error('No hay sitio para todos los datos en este aparato.');
 }
 export const stamp = () => { try { return localStorage.getItem(own('progress')) || ''; } catch { return ''; } };
 
@@ -90,6 +134,12 @@ export const watching = () => Object.values(read(own('progress'), {})).filter(x 
 const recent = () => Object.values(read(own('progress'), {})).sort((a, b) => b.at - a.at);
 export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));
 export const lastEpisode = id => recent().find(x => x.id === id && !x.done);
+// Series que se siguen: las empezadas y las favoritas, primero lo más reciente.
+export function following() {
+  const seen = new Set(), all = [...recent().filter(x => x.type === 'series'), ...myList().filter(x => x.type === 'series')];
+  return all.filter(x => String(x.id).startsWith('tmdb:') && !seen.has(x.id) && seen.add(x.id)).slice(0, 20).map(({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb }));
+}
+export const opened = (id, label) => recent().some(x => x.id === id && String(x.sub || '').split(' · ')[0] === label);
 export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
 export const setPref = (k, v) => write(own('prefs'), { ...read(own('prefs'), {}), [k]: v });
 export const lastOf = id => recent().find(x => x.id === id);

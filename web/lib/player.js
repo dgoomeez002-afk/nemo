@@ -14,13 +14,17 @@ const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
 const STEP = 10, SPEEDS = [0.75, 1, 1.25, 1.5, 2], SLEEP = [0, 15, 30, 45, 60, 90];
 const FITS = ['Original (con bandas negras)', 'Ampliada (recorta los bordes)', 'Estirada (deforma la imagen)'];
 
-// media: { url, title, heading, episode, logo, overview, key, info, quality, skips, series, subtitles, headers, streams, convert, onclose }
+// media: { url, title, heading, episode, logo, overview, key, info, quality, skips, series, subtitles, headers, streams, convert, onclose,
+// next: () => media siguiente o null, onnext(media), carry: { speed, sleep, sleepAt, fit }, timeup(seguir) }
 export function play(media) {
   if (!webUrl(media.url)) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
   const past = store.progress(media.key), from = past && !past.done ? past.pos : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
   let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false;
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
+  ({ speed, sleep, sleepAt, fit } = { speed, sleep, sleepAt, fit, ...media.carry });
+  const memory = media.series && media.info?.id; let heard = false, read = false; // audio y subtítulos recordados de la serie
+  let job = null, up = null, noNext = false, leaving = false; // siguiente episodio
   const now = () => s.pos + (s.playing && !s.buffering ? Math.min(2, (Date.now() - at) / 1000) * speed : 0);
 
   // ---------- piezas ----------
@@ -32,13 +36,15 @@ export function play(media) {
   const pp = h('button', { class: 'pplay', tabindex: '-1', onclick: () => toggle() }), time = h('span', {}), chap = h('small', { class: 'pchap' }), hint = h('small', { class: 'phint' }), left = h('span', { class: 'pleft' }), ends = h('small', {});
   const skip = h('button', { class: 'skip main', tabindex: '-1', hidden: true, onclick: () => { seek(+skip.dataset.to); skip.hidden = true; } });
   const problem = h('div', { class: 'problem', hidden: true });
+  const upIn = h('small', {}), upName = h('strong', {}), upBox = h('div', { class: 'upnext', role: 'status', hidden: true }, upIn, upName, tv ? h('small', {}, 'OK: ver ahora  ·  Atrás: quitar')
+    : h('div', { class: 'actions' }, h('button', { class: 'main', tabindex: '-1', onclick: () => goNext(up) }, 'Ver ahora'), h('button', { tabindex: '-1', onclick: () => dropNext() }, 'Cancelar')));
   const about = div('pabout', h('small', {}, 'Estás viendo'), webUrl(media.logo) ? h('img', { class: 'logo', src: media.logo, alt: name, onerror: e => e.target.replaceWith(h('strong', {}, name)) }) : h('strong', {}, name),
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
-    tv ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), nowAt);
+    tv || store.kid() ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), nowAt);
   const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
-  const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, sheet, problem);
+  const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, upBox, sheet, problem);
   document.body.append(box); document.documentElement.classList.add('playing');
   const engine = tv ? androidEngine(state) : webEngine(state, box);
 
@@ -47,10 +53,52 @@ export function play(media) {
     if (closed) return;
     const was = s; s = n; at = Date.now();
     if (n.error) { if (n.error === 'formato') return fail(); close(); return toast('No se ha podido reproducir: ' + n.error); }
-    if (n.ended) return close();
+    if (n.ended) return ended();
+    recall();
     if (was.playing && !n.playing && !n.buffering) save();
     if (was.dur !== n.dur) drawTicks();
     paint();
+  }
+  // ---------- audio y subtítulos de la serie ----------
+  const keep = v => { if (memory) store.setTracks(memory, v); };
+  const same = (list, want) => list.find(t => t.lang === want.lang && t.label === want.label) || list.find(t => t.lang && t.lang === want.lang);
+  function recall() {
+    if (!memory || (heard && read)) return;
+    const want = store.tracks(memory);
+    if (!heard && s.audio.length) { heard = true; const t = want.audio && same(s.audio, want.audio); if (t && !t.on) engine.audio(t); }
+    if (!read && (s.text.length || (s.dur && (want.text?.outer || now() > from + 3)))) {
+      read = true; const w = want.text; if (!w || sub) return;
+      if (w.off) { if (s.text.some(t => t.on)) engine.text(null); return; }
+      const inner = !w.outer && same(s.text, w), out = outer.find(x => x.lang === w.lang); if (inner) { if (!inner.on) engine.text(inner); } else if (out) outside(out);
+    }
+  }
+  // ---------- siguiente episodio ----------
+  function upcoming(t, d) {
+    const rest = (d - t) / speed;
+    if (!job && media.next && d > 60 && d - t < Math.min(90, d / 3)) job = Promise.resolve(media.next()).catch(() => null).then(m => up = m);
+    const on = !!up && !noNext && !leaving && mode === '' && rest <= Math.min(30, d / 6); upBox.hidden = !on;
+    if (on) { upIn.textContent = `Siguiente episodio en ${Math.max(0, Math.ceil(rest))} s`; upName.textContent = up.episode || up.title; }
+    return on;
+  }
+  function dropNext() { noNext = true; paint(); }
+  function goNext(m) {
+    if (!m || closed) return; if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur);
+    m.carry = { speed, sleep, sleepAt, fit }; close(true); media.onnext(m);
+  }
+  async function ended() {
+    if (leaving) return; if (!job || noNext) return close();
+    leaving = true; wait.classList.add('on');
+    const m = await Promise.race([job, new Promise(ok => setTimeout(ok, 15000, null))]);
+    if (closed) return; m && !noNext && !(sleepAt && Date.now() > sleepAt) ? goNext(m) : close();
+  }
+  // ---------- límite de tiempo del perfil infantil ----------
+  let last = Date.now(), spent = 0, warned = false;
+  function clockKid() {
+    const gone = Math.min(2, (Date.now() - last) / 1000); last = Date.now(); if (!store.kid() || !s.playing || s.buffering || closed) return;
+    spent += gone; if (spent > 5) { store.addUse(spent); spent = 0; }
+    const rest = store.timeLeft() - spent;
+    if (rest < 300 && rest > 240 && !warned) { warned = true; toast('Quedan 5 minutos de vídeo por hoy.'); }
+    if (rest <= 0) { engine.pause(); if (!document.querySelector('.pop')) { store.addUse(spent); spent = 0; media.timeup?.(() => { warned = false; engine.play(); }); } }
   }
   const save = () => { if (s.dur) store.saveProgress(media.key, media.info, now(), s.dur); };
   const chapter = t => marks.filter(m => m.t <= t + .5).pop();
@@ -68,7 +116,7 @@ export function play(media) {
     wait.classList.toggle('on', !!s.buffering);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
-    const k = (media.skips || []).find(x => t >= x.start && t < x.end - 1); skip.hidden = !k || mode !== ''; if (k) { skip.textContent = k.label; skip.dataset.to = k.end; }
+    const k = (media.skips || []).find(x => t >= x.start && t < x.end - 1); const soon = upcoming(t, d); skip.hidden = !k || mode !== '' || soon; if (k) { skip.textContent = k.label; skip.dataset.to = k.end; }
     const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : ''; if (text.textContent !== say) text.textContent = say;
     badge();
     if (sleepAt && Date.now() > sleepAt) { sleep = sleepAt = 0; engine.pause(); toast('Temporizador: vídeo en pausa.'); }
@@ -127,7 +175,7 @@ export function play(media) {
   const row = (id, label, detail, on, fn) => h('button', { class: 'pitem', 'aria-pressed': on ? 'true' : 'false', 'data-id': id, onclick: fn }, on ? icon('check') : h('i', {}), h('span', {}, h('strong', {}, label), detail ? h('small', {}, detail) : null));
   const again = ms => setTimeout(() => { if (mode === 'panel') panel(); }, ms);
   async function outside(x) {
-    sub = x; lines = []; engine.text(null); panel();
+    sub = x; lines = []; engine.text(null); if (mode === 'panel') panel();
     try { const l = cues((await http(x.url)).text); if (sub === x) { if (!l.length) throw 0; lines = l; } } catch { if (sub === x) { sub = null; toast('Esos subtítulos no se han podido cargar.'); if (mode === 'panel') panel(); } }
   }
   async function convert() {
@@ -143,18 +191,18 @@ export function play(media) {
       row('sleep', 'Temporizador', sleep ? 'Se pausa a las ' + hour(sleepAt) : 'Desactivado', false, () => { sleep = cycle(SLEEP, sleep); sleepAt = sleep ? Date.now() + sleep * 60000 : 0; panel(); }),
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
-      tv ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
-      !tv && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
+      tv || store.kid() ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
+      !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
   function panel() {
     const held = sheet.contains(document.activeElement) ? document.activeElement.dataset.id : null; mode = 'panel';
     const col = (label, ...k) => h('section', {}, h('h2', {}, label), h('div', { class: 'plist' }, k));
     sheet.replaceChildren(h('div', { class: 'pcols' },
-      col('Audio', s.audio.length ? s.audio.map((t, i) => row('a' + i, t.name, t.detail, t.on, () => { engine.audio(t); again(700); })) : row('a0', 'Pista única', '', true, () => {})),
-      col('Subtítulos', row('off', 'Desactivados', '', !sub && !s.text.some(t => t.on), () => { sub = null; engine.text(null); panel(); again(500); }),
+      col('Audio', s.audio.length ? s.audio.map((t, i) => row('a' + i, t.name, t.detail, t.on, () => { engine.audio(t); keep({ audio: { lang: t.lang, label: t.label } }); again(700); })) : row('a0', 'Pista única', '', true, () => {})),
+      col('Subtítulos', row('off', 'Desactivados', '', !sub && !s.text.some(t => t.on), () => { sub = null; engine.text(null); keep({ text: { off: true } }); panel(); again(500); }),
         sub ? row('lag', 'Sincronizar', `${lag > 0 ? '+' : ''}${lag.toFixed(1).replace('.', ',')} s  ·  ${tv ? '◀ ▶ ajustar  ·  OK a cero' : 'flechas para ajustar'}`, false, () => { lag = 0; panel(); }) : null,
-        s.text.map((t, i) => row('t' + i, t.name, t.detail, !sub && t.on, () => { sub = null; engine.text(t); again(500); })),
-        outer.map((x, i) => row('o' + i, language(x.lang) || 'Subtítulos ' + (i + 1), 'De tus addons', sub === x, () => outside(x)))),
+        s.text.map((t, i) => row('t' + i, t.name, t.detail, !sub && t.on, () => { sub = null; engine.text(t); keep({ text: { lang: t.lang, label: t.label } }); again(500); })),
+        outer.map((x, i) => row('o' + i, language(x.lang) || 'Subtítulos ' + (i + 1), 'De tus addons', sub === x, () => { keep({ text: { outer: true, lang: x.lang } }); outside(x); }))),
       col('Reproducción', playback())), tv ? h('p', { class: 'pback' }, 'Atrás para volver al vídeo') : h('button', { class: 'pback', tabindex: '-1', onclick: shut }, 'Volver al vídeo'));
     paint(); const items = [...sheet.querySelectorAll('.pitem')], to = items.find(b => b.dataset.id === held) || (sublist && items.find(b => b.dataset.id === 'up')) || items.find(b => b.ariaPressed === 'true' || b.getAttribute('aria-pressed') === 'true') || items[0];
     to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' });
@@ -172,7 +220,7 @@ export function play(media) {
 
   // ---------- mando, teclado y ratón ----------
   function keys(e) {
-    const k = e.key; if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key; if (e.ctrlKey || e.metaKey || e.altKey || [...document.querySelectorAll('.overlay')].pop() !== box) return; // con un menú encima, las teclas son suyas
     e.stopPropagation();
     if (!problem.hidden) { if (k === 'Escape') close(); return; }
     if (mode === 'panel') { if (k.startsWith('Arrow')) { e.preventDefault(); inPanel(k); } else if (k === 'Escape') { e.preventDefault(); goBack(); } return; }
@@ -180,7 +228,7 @@ export function play(media) {
     if (k === 'ArrowLeft' || k === 'ArrowRight') scrub(k === 'ArrowRight' ? step : -step);
     else if (k === 'ArrowDown') panel();
     else if (k === 'ArrowUp') wake();
-    else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !skip.hidden && k === 'Enter' ? skip.click() : toggle(); }
+    else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !upBox.hidden && k === 'Enter' ? goNext(up) : !skip.hidden && k === 'Enter' ? skip.click() : toggle(); }
     else if (k === 'f' || k === 'F') full();
     else if (k === 'Escape') goBack();
     else return;
@@ -189,9 +237,10 @@ export function play(media) {
   function goBack() {
     if (mode === 'panel') { if (!sublist) return shut(); sublist = ''; return panel(); }
     if (mode === 'scrub') { mode = ''; clearTimeout(idle); return wake(1500); }
+    if (!upBox.hidden) return dropNext();
     close();
   }
-  function full() { if (tv) return; if (iOS) return engine.video.webkitEnterFullscreen?.(); document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen?.().catch(() => {}); }
+  function full() { if (tv) return; if (iOS) return engine.video.webkitEnterFullscreen?.(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); }
   const finger = () => matchMedia('(pointer:coarse)').matches; let lastTap = 0;
   box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && mode === '') wake(2500); });
   box.addEventListener('click', e => {
@@ -218,18 +267,18 @@ export function play(media) {
     if (tv) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, 'Este navegador no puede con el vídeo'), h('p', {}, 'Suele pasar con archivos MKV o audio DTS y Dolby. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en VLC, que sí los admite.')),
-      h('div', { class: 'actions' }, h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, navigator.clipboard ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
+      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
     problem.hidden = false; problem.querySelector('button').focus();
   }
-  function close() {
+  function close(moving) {
     if (closed) return;
-    save(); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
-    engine.destroy(); dropEye(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); media.onclose?.();
+    if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
+    engine.destroy(); dropEye(); if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
   }
   box.close = close; box.back = goBack;
-  const tick = setInterval(paint, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
-  box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); wake(5000);
+  const tick = setInterval(() => { clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
+  box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); } }, () => {});
 }
 export const closePlayer = () => { const o = document.querySelector('.player'); o?.close(); return !!o; };

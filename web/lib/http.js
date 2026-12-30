@@ -4,9 +4,9 @@ const pending = new Map(); let seq = 0;
 globalThis.__http = (id, status, body) => { const p = pending.get(id); pending.delete(id); p?.(status, body); };
 
 export class NetError extends Error {}
-export async function http(url, { method = 'GET', headers = {}, form, timeout = 20000 } = {}) {
-  const body = form ? new URLSearchParams(form).toString() : undefined;
-  if (body !== undefined) headers = { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' };
+export async function http(url, { method = 'GET', headers = {}, form, text, timeout = 20000 } = {}) {
+  const body = form ? new URLSearchParams(form).toString() : text;
+  if (form) headers = { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' };
   if (native) {
     return new Promise((ok, ko) => {
       const id = ++seq;

@@ -31,7 +31,7 @@ final class SetupServer {
     interface Handler { void ask(int id, String json); }
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
-    private static final int MAX_HEAD = 16384, MAX_BODY = 32768;
+    private static final int MAX_HEAD = 16384, MAX_BODY = 2 << 20;
     private final byte[] page;
     private final Handler handler;
     private final String token = randomToken();

@@ -3,7 +3,7 @@
 Reproductor multimedia para Android TV, Windows e iPhone.
 
 - Catálogo de TMDB con carátulas, sinopsis, temporadas y episodios.
-- «Mi lista» y «Seguir viendo» en cada dispositivo.
+- Perfiles normales e infantiles, con sus favoritos, «Seguir viendo» y ajustes.
 - Los vídeos que ya tienes listos en tu cuenta de AllDebrid.
 - Addons compatibles con Stremio que devuelvan enlaces de vídeo directos. No trae ninguno instalado.
 
@@ -21,7 +21,7 @@ Para la web: **Settings → Pages → Source: GitHub Actions** y después ejecut
 
 ## Configurar
 
-En **Ajustes**: conecta AllDebrid con el código PIN, pon tu clave gratuita de TMDB y pega la dirección `manifest.json` de cada addon. En la tele, elige **Mostrar código QR** y hazlo todo desde el móvil, conectado a la misma wifi.
+En **Ajustes**: conecta AllDebrid con el código PIN, pon tu clave gratuita de TMDB y pega la dirección `manifest.json` de cada addon. En la tele, entra en **Desde el móvil**, escanea el código QR y hazlo todo desde el móvil, conectado a la misma wifi.
 
 Esa página la sirve la propia tele por HTTP dentro de tu red, solo mientras se ve el código. Úsala en una wifi de confianza.
 
@@ -31,7 +31,7 @@ Las claves se guardan cifradas en cada dispositivo. No las subas nunca a este re
 
 - En iPhone y PC, algunos MKV y el audio DTS o Dolby no se reproducen dentro de Nemo. El botón del reproductor los abre en VLC.
 - 4K, HDR y Dolby dependen del televisor o aparato.
-- La lista y el progreso no se sincronizan entre dispositivos.
+- Los perfiles no se sincronizan solos entre dispositivos: se copian desde Ajustes › Perfiles.
 
 ## Firma del APK
 

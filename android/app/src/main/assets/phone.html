@@ -15,6 +15,7 @@ button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:70
 <a class="btn" href="https://pelis-addon.com/configure" target="_blank" rel="noopener noreferrer">Addon Recomendado</a>
 <form id="exf"><input id="exv" type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dirección del addon" placeholder="https://…/manifest.json"><button>Añadir addon</button></form><p id="exm" role="status"></p></section>
 <section id="perfiles" hidden><h2>Foto de perfil</h2><p>Elige un perfil de la tele y una foto. Solo se guarda en la tele.</p><select id="who" aria-label="Perfil"></select><input id="pic" type="file" accept="image/jpeg,image/png,image/webp" hidden><button id="picgo">Elegir foto</button><p id="picm" role="status"></p></section>
+<section id="copiar" hidden><h2>Copiar los perfiles</h2><p>Favoritos, lo que está a medias y ajustes de cada perfil. No incluye claves ni addons. Se abre Nemo en este móvil para confirmar.</p><button id="toPhone">De la tele a este móvil</button><button id="toTv">De este móvil a la tele</button><p id="copm" role="status"></p></section>
 <script>
 const $ = id => document.getElementById(id);
 async function ask(q) {
@@ -30,8 +31,15 @@ function show(s) {
   else if ($('adlink').hidden) { say($('ad'), 'Se confirma en la web de AllDebrid, sin escribir tu contraseña aquí.'); $('adgo').hidden = false; }
   if (s.tmdb) say($('tm'), 'Conectado. Pega otra clave si quieres cambiarla.', 'ok'); else if (!$('tm').className) say($('tm'), 'Da carátulas, sinopsis y temporadas.');
   $('list').replaceChildren(...s.addons.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
-  const all = s.profiles || [], k = JSON.stringify(all); $('perfiles').hidden = !all.length;
+  const all = s.profiles || [], k = JSON.stringify(all); $('perfiles').hidden = $('copiar').hidden = !all.length;
   if ($('who').dataset.k !== k) { const was = $('who').value; $('who').dataset.k = k; $('who').replaceChildren(...all.map(p => new Option(p.name, p.id))); if (all.some(p => p.id === was)) $('who').value = was; }
+}
+const WEB = 'https://dgoomeez002-afk.github.io/nemo/';
+$('toPhone').onclick = async () => { say($('copm'), 'Leyendo los perfiles…'); try { location.href = WEB + '#/copia/' + (await ask({ action: 'backup' })).data; } catch (x) { say($('copm'), x.message, 'bad'); } };
+$('toTv').onclick = () => { location.href = WEB + '#/enviar/' + encodeURIComponent(location.origin + location.pathname); };
+if (location.hash.startsWith('#copia=')) {
+  const value = location.hash.slice(7); history.replaceState(null, '', location.pathname); say($('copm'), 'Enviando los perfiles…');
+  ask({ action: 'restore', value }).then(() => { say($('copm'), 'Listo. La tele ya tiene tus perfiles.', 'ok'); }, x => say($('copm'), x.message, 'bad')).then(() => $('copm').scrollIntoView({ block: 'center' }));
 }
 $('picgo').onclick = () => $('pic').click();
 $('pic').onchange = async () => {

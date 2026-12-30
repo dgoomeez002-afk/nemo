@@ -1,5 +1,6 @@
 import { h, toast, webUrl, size, qr, icon } from './lib/dom.js';
-import { native } from './lib/http.js';
+import { native, http } from './lib/http.js';
+import { encode, decode, tele } from './lib/backup.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
@@ -50,9 +51,20 @@ function lazyShelf(name, load, mine, tall) {
   return s;
 }
 // Qué se ve en Inicio: se elige en Ajustes › Personalización.
-const HOME = [['hero', 'Destacados', 'La portada grande de arriba'], ['watching', 'Seguir viendo', 'Lo que has dejado a medias'], ['similar', 'Recomendaciones', 'Títulos parecidos a lo que has visto'],
+const HOME = [['hero', 'Destacados', 'La portada grande de arriba'], ['watching', 'Seguir viendo', 'Lo que has dejado a medias'], ['fresh', 'Episodios nuevos', 'De las series que sigues, en el último mes'], ['similar', 'Recomendaciones', 'Títulos parecidos a lo que has visto'],
   ['popular', 'Tendencias y populares', 'Lo más visto y lo mejor valorado'], ['addons', 'Filas de tus addons', 'Los catálogos que añaden tus addons'], ['cats', 'Categorías', 'Acción, comedia, terror…']];
 const shows = id => store.pref('home.' + id, true), unfinished = () => shows('watching') ? store.watching() : [];
+
+// Aparece solo si hay algo: así Inicio no da saltos con una fila vacía.
+function freshShelf(mine) {
+  const s = shelf('Episodios nuevos', []); s.hidden = true;
+  tmdb.fresh(store.following(), store.opened).then(l => {
+    if (mine !== turn || !l.length) return;
+    s.lastChild.replaceChildren(...l.map(t => { const c = card(t); c.href = titleHash(t, t.vid); c.setAttribute('aria-label', `${t.title}, ${t.label}, nuevo`); c.querySelector('b').append(h('small', { class: 'fresh' }, t.label + ' · Nuevo')); return c; }));
+    s.hidden = false; if (spotFor && document.activeElement?.closest('.shelf')) nav.on.focus(document.activeElement);
+  }, () => {});
+  return s;
+}
 
 // Menú de un título: se abre manteniendo OK o el dedo encima, o con el botón derecho.
 let popup = null, enter = false;
@@ -89,10 +101,19 @@ function pinPad(title, ask) {
 let misses = 0, until = 0;
 const unlock = p => !p.pin ? Promise.resolve('') : pinPad('PIN de ' + p.name, async pin => {
   if (Date.now() < until) return `Espera ${Math.ceil((until - Date.now()) / 1000)} segundos.`;
-  if (await pinOpens(p.pin, pin)) { misses = 0; return ''; }
+  if ((await Promise.all([p.pin].flat().map(x => pinOpens(x.pin || x, pin)))).some(Boolean)) { misses = 0; return ''; }
   if (++misses >= 5) { misses = 0; until = Date.now() + 30000; return 'Demasiados intentos. Espera 30 segundos.'; }
   return 'Ese no es el PIN.';
 });
+
+// ---------- reproducir, con el límite de tiempo del perfil infantil ----------
+function start(media) { store.timeLeft() <= 0 ? timeUp(() => start(media)) : play({ ...media, onnext: start, timeup: timeUp }); }
+function timeUp(more) {
+  const locks = store.profiles().filter(p => !p.kid && p.pin), playing = () => document.querySelector('.player');
+  openMenu(document.activeElement || document.body, 'Se acabó el tiempo de hoy', 'Mañana podrás ver más.' + (locks.length ? ' Una persona mayor puede dar más tiempo con su PIN.' : ''), [
+    ['Cerrar', () => { closePlayer(); }],
+    ...(locks.length ? [['Dar 30 minutos más', async () => { if (await unlock({ name: 'una persona mayor', pin: locks }) !== null) { store.addUse(Math.min(0, store.timeLeft()) - 1800); more(); } else if (playing()) timeUp(more); }]] : [])]);
+}
 
 // ---------- ¿quién está viendo? ----------
 let choosing = null;
@@ -258,6 +279,7 @@ function browse(mine, type) {
     on && want('hero') && hero(() => tmdb.trending(type), mine, type),
     on && !tv && want('cats') && cats(type || 'movie', tmdb.genres(type || 'movie'), type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
     watching.length && resumeShelf(watching),
+    on && !type && shows('fresh') && freshShelf(mine),
     all.length && !rows.length && !watching.length && !(on && (want('hero') || want('cats'))) && note('Inicio está vacío', 'Has ocultado todas sus filas. Puedes volver a mostrarlas en Ajustes.', link('#/ajustes/personalizacion', 'Elegir qué se ve', 'main')),
     !all.length && kid && note('Falta conectar TMDB', 'El perfil infantil lo necesita para saber la edad de cada título. Conéctalo desde un perfil normal, en Ajustes.', h('button', { class: 'main', onclick: () => who(true) }, 'Cambiar de perfil')),
     !all.length && !kid && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
@@ -352,7 +374,7 @@ async function detail(mine, type, id, vid) {
     if (mine !== turn) return;
     const label = ep ? `T${ep.season} E${ep.episode} · ${ep.title || ''}` : 'Episodio';
     body.append(h('h2', {}, label), ep?.overview ? h('p', {}, ep.overview) : '');
-    return sources(mine, body, saved, vid, label, { logo: m.logo, overview: ep?.overview || m.overview });
+    return sources(mine, body, saved, vid, label, { logo: m.logo, overview: ep?.overview || m.overview }, m);
   }
   const eps = h('div', { class: 'eps' }), chips = m.seasons.map(s => h('button', { onclick: () => season(s.n) }, s.name));
   let pick = 0;
@@ -372,7 +394,7 @@ async function detail(mine, type, id, vid) {
   season((m.seasons.find(x => x.n === latest) || m.seasons[0]).n);
 }
 
-function sources(mine, body, t, vid, sub, extra) {
+function sources(mine, body, t, vid, sub, extra, show) {
   const from = ext.streamAddons(t.type, vid), out = h('div', { class: 'opts' }), filters = h('div', { class: 'chips' }), state = busy('Buscando fuentes…');
   body.append(h('h2', {}, 'Elige calidad'));
   if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
@@ -391,12 +413,35 @@ function sources(mine, body, t, vid, sub, extra) {
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
     for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s }) : closed++;
-    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra);
+    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
   }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
 }
-function option(s, q, addon, t, vid, sub, subs, extra) {
+// Lo que necesita el reproductor. show: la ficha de la serie, para saber cuál es el siguiente episodio.
+function mediaOf({ s, q, addon, t, vid, sub, subs, skips, extra, show, page }) {
+  return { ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
+    headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...subs],
+    next: show && store.pref('autonext', true) ? () => follow({ s, q, addon, t, vid, extra, show, page }) : null,
+    // Si se han encadenado episodios, al salir se queda en la página del último.
+    onclose: page && page.vid !== vid ? () => setTimeout(() => { if (page.mine === turn) { history.replaceState(history.state, '', titleHash(t, vid)); route(); } }) : null };
+}
+async function follow({ s, q, addon, t, vid, extra, show, page }) {
+  const parts = vid.split(':'), guess = Number(parts[parts.length - 2]), order = show.seasons.filter(x => x.n > 0).sort((a, b) => a.n - b.n), today = new Date().toLocaleDateString('sv');
+  let at = order.findIndex(x => x.n === guess), eps = at < 0 ? [] : await show.loadSeason(order[at].n), i = eps.findIndex(e => e.id === vid); if (i < 0) return null;
+  let ep = eps[i + 1]; if (!ep && order[at + 1]) ep = (await show.loadSeason(order[at + 1].n))[0];
+  if (!ep || (ep.released && ep.released > today)) return null;
+  const found = [], wait = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(ok => setTimeout(ok, ms, other))]);
+  await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name }); })), 12000);
+  // La fuente más parecida a la de ahora: mismo grupo, calidad, idioma y addon; después, tamaño parecido.
+  const has = (x, k) => x.tags.includes(k), group = s.behaviorHints?.bingeGroup;
+  const points = x => (group && x.s.behaviorHints?.bingeGroup === group ? 20 : 0) + (x.q.res === q.res ? 8 : 0) + ['Castellano', 'Latino', 'VOSE'].reduce((n, k) => n + (has(x.q, k) === has(q, k) ? 3 : 0), 0)
+    + (x.addon === addon ? 3 : 0) + (!!x.s.behaviorHints?.notWebReady === !!s.behaviorHints?.notWebReady ? 2 : 0) + (has(x.q, 'Dolby Vision') === has(q, 'Dolby Vision') ? 1 : 0);
+  const best = found.map(x => ({ ...x, n: points(x), far: Math.abs(x.q.bytes - q.bytes) })).sort((a, b) => b.n - a.n || a.far - b.far)[0]; if (!best) return null;
+  const [subs, skips] = await Promise.all([wait(ext.subtitles(t.type, ep.id), 4000, []), wait(segments(ep.id), 4000, [])]);
+  return mediaOf({ ...best, t, vid: ep.id, sub: `T${ep.season} E${ep.episode} · ${ep.title || ''}`, subs, skips, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
+}
+function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
   const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
     h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && !tv && s.behaviorHints?.notWebReady && 'puede necesitar VLC aquí'].filter(Boolean).join(' · ')))];
@@ -404,8 +449,7 @@ function option(s, q, addon, t, vid, sub, subs, extra) {
   return h('button', { class: 'opt src', onclick: async () => {
     const mine = turn, [more, skips] = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, [[], []]))]);
     if (mine !== turn || document.querySelector('.player')) return;
-    play({ ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
-      headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...more] });
+    start(mediaOf({ s, q, addon, t, vid, sub, subs: more, skips, extra, show, page: show && { mine, vid } }));
   } }, kids);
 }
 
@@ -414,7 +458,7 @@ async function playFile(f) {
   if (opening) return; opening = true; toast('Preparando el vídeo…');
   try {
     const u = await ad.unlock(f.link);
-    play({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
+    start({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
   } catch (e) { toast(e.message); } finally { opening = false; }
 }
 async function debrid(mine) {
@@ -457,6 +501,8 @@ function pair(mine, changed) {
       const { id, data } = JSON.parse(v), p = store.profiles().find(x => x.id === id); if (!p || !photo(data)) throw new Error('No se ha podido usar esa foto.');
       p.face = data; if (!store.saveProfile(p)) throw new Error('No queda sitio en la tele.'); toast('Foto de ' + p.name + ' guardada.'); drawSide(); return done();
     },
+    backup: async () => ({ data: await encode(store.dump()) }),
+    restore: async v => { store.restore(await decode(v)); toast('Perfiles recibidos.'); setTimeout(restart, 1500); return done(); },
     alldebrid: async () => {
       if (!pin) {
         pin = await ad.pinStart();
@@ -472,6 +518,24 @@ function pair(mine, changed) {
     native.setupReply(id, JSON.stringify(out));
   };
   return url;
+}
+
+// Tras cambiar los perfiles se empieza de cero, con la pregunta de quién está viendo.
+function restart() { try { sessionStorage.removeItem('nemo.now'); } catch { /* da igual */ } history.replaceState(null, '', '#/'); location.reload(); }
+const names = o => o.profiles.map(p => p.name).join(', ');
+// Llega un enlace desde la página de la tele con sus perfiles.
+async function receive(mine, data) {
+  history.replaceState(history.state, '', '#/copia'); if (here) here.hash = location.hash;
+  if (!data) return view.replaceChildren(note('No hay ninguna copia', 'Vuelve a escanear el código de la tele.', link('#/', 'Volver al inicio', 'main')));
+  const o = store.checkDump(await decode(data)); if (mine !== turn) return;
+  view.replaceChildren(note('Copiar los perfiles de la tele', `Vas a traer a este aparato: ${names(o)}. Sustituyen a los que hay aquí: ${names({ profiles: store.profiles() })}.`,
+    h('button', { class: 'main', onclick: () => { try { store.restore(o); restart(); } catch (e) { toast(e.message); } } }, 'Sustituir'), link('#/', 'Cancelar')));
+}
+// La página de la tele pide los perfiles de este móvil.
+function give(mine, to) {
+  const url = tele(to || ''); if (!url) return view.replaceChildren(note('Ese enlace no es de tu tele', 'Vuelve a escanear el código de la tele.', link('#/', 'Volver al inicio', 'main')));
+  view.replaceChildren(note('Enviar los perfiles a la tele', `Vas a enviar: ${names({ profiles: store.profiles() })}. Sustituyen a los que haya en la tele (${new URL(url).host}).`,
+    h('button', { class: 'main', onclick: async () => { location.href = url + '#copia=' + await encode(store.dump()); } }, 'Enviar'), link('#/', 'Cancelar')));
 }
 
 // Solo en la tele: sirve una página en la red de casa para configurar todo desde el móvil.
@@ -562,10 +626,12 @@ function settings(mine, part) {
       onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
       h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.filter(([id]) => !kid || id !== 'addons').map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
         onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
+      h('section', {}, h('h2', {}, 'Reproductor'), h('div', { class: 'switches' }, h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('autonext', true)), onclick: e => { const v = !store.pref('autonext', true); store.setPref('autonext', v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } },
+        h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Con la calidad y el idioma más parecidos')), h('i', {})))),
       h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people); }],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
-      ? h('div', { class: 'pair' }, qr(remote), h('div', { class: 'stack' }, h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás conectar AllDebrid y TMDB, y enviar addons.'), h('p', {}, 'Deja esta pantalla abierta hasta terminar.'), state))
+      ? h('div', { class: 'pair' }, qr(remote), h('div', { class: 'stack' }, h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás conectar AllDebrid y TMDB, y enviar addons.'), h('p', {}, 'Deja esta pantalla abierta hasta terminar.'), h('p', { class: 'facts' }, remote), state))
       : h('p', {}, 'La tele no detecta la red local. Conéctala a la misma wifi que el móvil y vuelve a entrar en Ajustes.')); }] } : {}),
     addons: ['Addons', () => h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'), mobile, addonList)],
@@ -584,9 +650,26 @@ function settings(mine, part) {
   // ---------- perfiles ----------
   function listPeople() {
     people.idle = true;
-    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { if (await unlock(p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
+    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { if (await unlock(p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.limit && `${p.limit} min al día`, p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
       h('div', { class: 'actions' }, h('button', { class: 'main', onclick: () => editPerson(null) }, icon('plus'), 'Añadir perfil'), store.profiles().length > 1 ? h('button', { onclick: () => who(true) }, 'Cambiar de perfil') : null),
-      ...(remote ? [h('div', { class: 'mini' }, qr(remote + '#perfiles'), h('p', {}, 'Escanéalo para poner una foto a un perfil desde el móvil.'))] : []));
+      ...(remote ? [h('div', { class: 'mini' }, qr(remote + '#perfiles'), h('p', {}, 'Escanéalo con el móvil para poner fotos, o para copiar los perfiles de la tele al móvil o al revés.'))] : [backupBox()]));
+  }
+  // Copia en un archivo y, en el programa de PC, también directa con la tele.
+  function backupBox() {
+    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { let o; try { o = JSON.parse(await f.text()); } catch { o = null; } swap(store.checkDump(o)); } catch (x) { toast(x.message); } } });
+    const swap = o => openMenu(load, 'Sustituir los perfiles', `La copia trae: ${names(o)}. Se borran los de ahora: ${names({ profiles: store.profiles() })}.`, [['Cancelar', null], ['Sustituir', () => { try { store.restore(o); restart(); } catch (x) { toast(x.message); } }]]);
+    const load = h('button', { onclick: () => file.click() }, 'Cargar una copia');
+    const out = () => { const u = URL.createObjectURL(new Blob([JSON.stringify(store.dump())], { type: 'application/json' })); h('a', { href: u, download: 'nemo-perfiles.json' }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4); };
+    const where = h('input', { 'aria-label': 'Dirección de la tele', placeholder: 'http://192.168.…', autocomplete: 'off', spellcheck: 'false' });
+    const talk = async q => { const url = tele(where.value.trim()); if (!url) throw new Error('Copia la dirección tal como sale en la tele, en Ajustes › Desde el móvil.'); let a; try { a = JSON.parse((await http(url + '/api', { method: 'POST', text: JSON.stringify(q), timeout: 50000 })).text); } catch { throw new Error('La tele no responde. Deja el código QR en pantalla.'); } if (a.error) throw new Error(a.error); return a; };
+    const safely = f => async () => { try { await f(); } catch (x) { toast(x.message); } };
+    return h('div', { class: 'box backup' }, h('h2', {}, 'Copiar los perfiles'), h('p', {}, 'Guarda perfiles, favoritos y lo que está a medias para llevarlos a otro aparato. No incluye claves ni addons.'),
+      h('div', { class: 'actions' }, h('button', { onclick: out }, 'Guardar una copia'), load, file),
+      native?.open ? [h('p', {}, 'O directamente con la tele: escribe la dirección que sale en ella, en Ajustes › Desde el móvil.'), where,
+        h('div', { class: 'actions' }, h('button', { onclick: safely(async () => swap(store.checkDump(await decode((await talk({ action: 'backup' })).data)))) }, 'Traer de la tele'), h('button', { onclick: safely(async () => { await talk({ action: 'restore', value: await encode(store.dump()) }); toast('Perfiles enviados a la tele.'); }) }, 'Enviar a la tele'))]
+        : h('p', { class: 'fine' }, 'Para copiarlos desde la tele o hacia ella, escanea el código que sale en la tele, en Ajustes › Desde el móvil.'));
   }
   function editPerson(old) {
     people.idle = false;
@@ -596,10 +679,11 @@ function settings(mine, part) {
     const pickFace = id => { p.face = id; draw(); };
     faces.append(...Object.keys(FACES).map((id, i) => h('button', { 'data-id': id, 'aria-label': 'Dibujo ' + (i + 1), onclick: () => pickFace(id) }, face(id))));
     const file = tv ? null : h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) try { pickFace(await shrink(f)); } catch { toast('No se ha podido usar esa foto. Prueba con otra.'); } } });
-    kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; draw(); } }, t)));
+    kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; else delete p.limit; draw(); } }, t)));
+    const times = h('div', { class: 'swatches' }, [[0, 'Sin límite'], [30, '30 min'], [60, '1 hora'], [90, '1 h 30'], [120, '2 horas']].map(([v, t]) => h('button', { type: 'button', 'data-v': v, onclick: () => { p.limit = v; draw(); } }, t))), timing = h('div', { class: 'box' }, h('h3', {}, 'Vídeo al día'), times);
     async function setPin() { const pin = await pinPad('Elige un PIN de 4 cifras', async () => ''); if (!pin) return; const again = await pinPad('Repite el PIN', async x => x === pin ? '' : 'No coincide con el primero.'); if (again) { p.pin = await lock(pin); draw(); } }
     function draw() {
-      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0))));
+      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0)))); [...times.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.limit || 0)))); timing.hidden = !p.kid;
       const held = pins.contains(document.activeElement);
       pins.replaceChildren(...(p.kid ? [h('p', {}, 'Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.'), store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id) ? h('p', {}, 'Pon un PIN a los perfiles normales: sin él, se puede entrar en ellos.') : ''] : [h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]).filter(Boolean));
       for (const b of [...faces.children, ...kinds.children, ...pins.querySelectorAll('button')]) b.type = 'button'; // que no envíen el formulario
@@ -613,7 +697,7 @@ function settings(mine, part) {
     const erase = b => openMenu(b, 'Eliminar ' + p.name, 'Se borran sus favoritos, su «Seguir viendo» y sus ajustes. No se puede deshacer.', [['Cancelar', null], ['Eliminar perfil', () => { const now = p.id === store.profile().id; store.removeProfile(p.id); toast('Perfil eliminado.'); if (now) return enterAs(store.profiles().find(x => !x.kid).id); listPeople(); people.querySelector('button').focus(); }]]);
     people.replaceChildren(h('form', { class: 'editor', onsubmit: save }, h('div', { class: 'who-is' }, big, name), h('h3', {}, 'Imagen'), faces,
       tv ? h('p', { class: 'fine' }, 'Para poner una foto, guarda el perfil y escanea el código con el móvil.') : h('div', {}, file, h('button', { type: 'button', onclick: () => file.click() }, 'Elegir una foto')),
-      h('h3', {}, 'Tipo de perfil'), kinds, only ? h('p', { class: 'fine' }, 'Tiene que quedar al menos un perfil normal.') : null, pins,
+      h('h3', {}, 'Tipo de perfil'), kinds, only ? h('p', { class: 'fine' }, 'Tiene que quedar al menos un perfil normal.') : null, pins, timing,
       h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Guardar'), h('button', { type: 'button', onclick: () => { listPeople(); people.querySelector('button').focus(); } }, 'Cancelar'), old && !only ? h('button', { type: 'button', onclick: e => erase(e.currentTarget) }, 'Eliminar') : null)));
     draw(); if (tv) scrollTo(0, 0); (old ? people.querySelector('.faces button') : name).focus({ preventScroll: true });
   }
@@ -676,10 +760,10 @@ function route() {
   if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[store.kid() && ['alldebrid', 'movil'].includes(p) ? '' : p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (backPlayer() || closeMenu() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+globalThis.__back = () => { if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.

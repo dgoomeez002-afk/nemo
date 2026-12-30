@@ -54,7 +54,7 @@ export function webEngine(on, box) {
       } else video.src = url;
       video.play().catch(() => {});
     },
-    play: () => video.play().catch(() => {}), pause: () => video.pause(), seek: t => { video.currentTime = t; }, speed: x => { video.playbackRate = x; }, fit: i => { video.style.objectFit = ['contain', 'cover', 'fill'][i]; },
+    play: () => video.play().catch(() => {}), pause: () => video.pause(), seek: t => { video.currentTime = t; }, speed: x => { video.defaultPlaybackRate = video.playbackRate = x; }, fit: i => { video.style.objectFit = ['contain', 'cover', 'fill'][i]; },
     audio: t => { if (hls) hls.audioTrack = t.i; else [...(video.audioTracks || [])].forEach((a, i) => { a.enabled = i === t.i; }); send(); },
     text: t => { [...video.textTracks].forEach((a, i) => { a.mode = t && i === t.i ? 'showing' : 'disabled'; }); send(); },
     destroy() { dead = true; clearInterval(timer); hls?.destroy(); video.removeAttribute('src'); video.load(); video.remove(); },

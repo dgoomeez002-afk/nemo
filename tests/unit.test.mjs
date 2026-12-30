@@ -67,3 +67,15 @@ test('edad de un título para el perfil infantil', () => {
   assert.equal(ageOf(film(['US', 'NR'], ['FR', 'U'])), null); assert.equal(ageOf([]), null); assert.equal(ageOf(undefined), null);
   assert.equal(ageOf([{ iso_3166_1: 'US', rating: 'TV-Y7' }]), 7); assert.equal(ageOf([{ iso_3166_1: 'US', rating: 'TV-MA' }, { iso_3166_1: 'ES', rating: '7' }]), 18);
 });
+const { encode, decode, tele } = await import('../web/lib/backup.js');
+const { checkDump } = await import('../web/lib/store.js');
+test('copia de perfiles', async () => {
+  const o = { nemo: 1, profiles: [{ id: '', name: 'Ñandú 🐟', face: 'a1', pin: { salt: 's', hash: 'h' } }, { id: 'k1', name: 'Peques', face: 'a2', kid: 7, limit: 60, pin: { hash: 'x' }, extra: 1 }, { id: '../x', name: 'Mal' }],
+    data: { '-': { list: [{ id: 'tmdb:1', type: 'movie' }, 'mal'], progress: { a: { pos: 1, dur: 2, at: 3 }, b: { pos: 'x' } }, prefs: { theme: 'rojo', width: 1200, raro: {} } } } };
+  const text = await encode(o); assert.match(text, /^g[\w-]+$/); assert.deepEqual(await decode(text), o);
+  const c = checkDump(await decode(text)); assert.deepEqual(c.profiles.map(p => p.id), ['', 'k1']); assert.equal(c.profiles[1].pin, undefined); assert.equal(c.profiles[1].limit, 60); assert.equal(c.profiles[1].extra, undefined);
+  assert.deepEqual(c.data['-'].prefs, { theme: 'rojo' }); assert.equal(c.data['-'].list.length, 1); assert.deepEqual(Object.keys(c.data['-'].progress), ['a']); assert.deepEqual(c.data.k1.list, []);
+  assert.throws(() => checkDump(null)); assert.throws(() => checkDump({ nemo: 1, profiles: [{ id: 'k', kid: 7 }], data: {} })); await assert.rejects(decode('gxxxx'));
+  assert.ok(tele('http://192.168.1.40:41234/abcd2345efgh')); assert.ok(tele('http://10.0.0.5:4/abcd2345efgh')); assert.ok(tele('http://172.20.0.5:4/abcd2345efgh'));
+  for (const u of ['https://malo.test/abcd2345efgh', 'http://192.168.1.40.malo.test:80/abcd2345efgh', 'http://8.8.8.8:80/abcd2345efgh', 'http://172.40.0.1:4/abcd2345efgh', 'javascript:1']) assert.equal(tele(u), null);
+});
