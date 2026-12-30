@@ -1,0 +1,12 @@
+name: Probar el motor del PC
+on:
+  push: { branches: [motor] }
+permissions: { contents: read }
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          for p in 1 2; do gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=60&page=$p" -q '.[].tag_name' | sed 's/^/TAG /'; done
+          for t in $(gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=60" -q '.[].tag_name' | grep -E "2026-(10-31|11-30)"); do gh api repos/BtbN/FFmpeg-Builds/releases/tags/$t -q '.assets[]|select(.name|test("win64-lgpl-shared"))|"FF "+.browser_download_url+" "+(.digest//"-")+" "+(.size|tostring)'; done

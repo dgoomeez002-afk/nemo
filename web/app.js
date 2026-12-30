@@ -256,7 +256,11 @@ nav.on.focus = el => {
 };
 // Con 'click' y no con 'pointerdown': quitar el texto mueve las filas, y el clic caería en otro sitio.
 addEventListener('click', e => { if (spotFor && e.detail) clearSpot(); });
-addEventListener('wheel', () => { if (spotFor) clearSpot(); }, { passive: true });
+addEventListener('wheel', e => {
+  if (spotFor) clearSpot();
+  // En la ficha, la rueda mueve la lista esté donde esté el ratón.
+  if (!tv && document.documentElement.classList.contains('ficha') && !e.ctrlKey && !e.target.closest?.('.opts,.eps,.overlay')) { const l = [...view.querySelectorAll('.duo>.stack:not([hidden])>.opts,.duo>.stack:not([hidden])>.eps')].pop(), s = e.target.closest('.side'); if (l && !(s && s.scrollHeight > s.clientHeight + 2)) l.scrollTop += e.deltaMode ? e.deltaY * 40 : e.deltaY; }
+}, { passive: true });
 
 // Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
 nav.on.step = (key, el) => {
@@ -403,10 +407,10 @@ async function detail(mine, type, id, vid) {
   const similar = m.similar?.length && !vid ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
   const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
   const about = h('div', { class: 'about' }, h('p', { class: 'plot' }, m.overview), m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null);
-  // En la tele todo cabe en pantalla: los títulos similares se abren en la columna derecha.
-  const more = tv && m.similar?.length && !vid ? h('div', { class: 'stack', hidden: true }, h('h2', {}, 'Más como esto'), h('div', { class: 'opts' }, h('div', { class: 'grid' }, m.similar.slice(0, 18).map(card)))) : null;
+  // En pantallas anchas la ficha está siempre a la vista y solo se mueve la lista de la derecha. Los títulos similares se abren ahí.
+  const wide = tv || matchMedia('(min-width:901px)').matches, more = wide && m.similar?.length && !vid ? h('div', { class: 'stack', hidden: true }, h('h2', {}, 'Más como esto'), h('div', { class: 'opts' }, h('div', { class: 'grid' }, m.similar.slice(0, 18).map(card)))) : null;
   const swap = more ? h('button', { onclick: () => { const on = more.hidden; more.hidden = !on; body.hidden = on; swap.replaceChildren(icon(on ? 'list' : 'grid'), on ? (m.seasons ? 'Ver episodios' : 'Ver fuentes') : 'Ver similares'); if (on) more.querySelector('.card').focus({ preventScroll: true }); } }, icon('grid'), 'Ver similares') : null;
-  if (tv) document.documentElement.classList.add('ficha');
+  if (wide) document.documentElement.classList.add('ficha');
   const menu = h('div', { class: 'menu' },
     vid ? h('a', { class: 'btn', href: titleHash(saved) }, icon('list'), 'Todos los episodios') : null,
     ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : null,
@@ -414,7 +418,7 @@ async function detail(mine, type, id, vid) {
     fav, swap,
     half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Empezar desde el inicio') : null);
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), h('div', { class: 'duo' },
-    h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body, more), tv ? null : similar));
+    h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body, more), wide ? null : similar));
   if (tv) menu.firstChild.focus({ preventScroll: true });
   if (!m.seasons) return sources(mine, body, saved, m.streamId, '', { logo: m.logo, overview: m.overview });
 

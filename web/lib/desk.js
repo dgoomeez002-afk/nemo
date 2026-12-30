@@ -60,7 +60,7 @@ function muxEngine(on, box, info, v, audios, texts) {
   }
   async function start(t) {
     const me = ++turn, mineNow = () => !dead && me === turn; target = t = Math.max(0, Math.min(t, info.dur - 1)); ended = false; cues = []; if (id) native.media.close(id); id = null; send();
-    const s = await native.media.open({ url, headers: head, t, zero: info.start, video: v.i, codec: v.codec, audio: aud?.i ?? null, ch: aud?.ch, text: txt?.i ?? null, hdr: !!hdr, mode });
+    const s = await native.media.open({ url, headers: head, t: txt ? Math.max(0, t - 8) : t, zero: info.start, video: v.i, codec: v.codec, audio: aud?.i ?? null, ch: aud?.ch, text: txt?.i ?? null, hdr: !!hdr, mode });
     if (!mineNow()) { if (s.id) native.media.close(s.id); return; } if (s.error) { error = 'formato'; return send(); }
     id = s.id;
     try {

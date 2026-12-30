@@ -46,7 +46,8 @@ export async function open({ url, headers, t = 0, zero = 0, video, codec, audio,
   const p = start('ffmpeg', args, ['ignore', 'pipe', 'pipe', 'pipe']), s = { p, err: '' }; live.set(id, s);
   p.stderr.on('data', d => { s.err = (s.err + d).slice(-800); });
   let rest = ''; p.stdio[3].setEncoding('utf8'); p.stdio[3].on('data', d => {
-    const parts = (rest + d).replace(/\r/g, '').split('\n\n'); rest = parts.pop(); const at = x => x.split(':').reduce((a, v) => a * 60 + parseFloat(v), 0) + base;
+    const parts = (rest + d).replace(/\r/g, '').split('\n\n'); rest = parts.pop(); if (/-->.*\n[^]*\n$/.test(rest)) { parts.push(rest.trimEnd()); rest = ''; } // FFmpeg no cierra un subtítulo hasta que llega el siguiente
+    const at = x => x.split(':').reduce((a, v) => a * 60 + parseFloat(v), 0) + base;
     const list = parts.map(b => { const l = b.split('\n'), n = l.findIndex(x => x.includes('-->')); if (n < 0) return null; const m = /([\d:.]+) --> ([\d:.]+)/.exec(l[n]); return m && { a: at(m[1]), b: at(m[2]), s: l.slice(n + 1).join('\n') }; }).filter(Boolean); if (list.length) onCues(id, list);
   });
   setTimeout(() => { if (!s.used) close(id); }, 30000); // nadie lo ha recogido
