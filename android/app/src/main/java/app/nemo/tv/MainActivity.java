@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         // El vídeo va debajo y la interfaz encima, transparente mientras se reproduce.
         PlayerView screen = new PlayerView(this);
-        video = new NativePlayer(this, screen, state -> js("window.__player && __player(" + state + ")"));
+        video = new NativePlayer(this, screen, s -> js("window.__player && __player(" + s + ")"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

@@ -1,0 +1,44 @@
+// Reproduce un vídeo en un Android TV emulado y lo maneja con las teclas del mando.
+import { execFileSync } from 'node:child_process';
+import { writeFileSync, mkdirSync } from 'node:fs';
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 26 });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (what, f, ms = 40000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await f(); if (last) return last; } catch (e) { last = e.message; } await wait(500); } throw new Error('No llega: ' + what + ' (' + JSON.stringify(last) + ')'); };
+mkdirSync('capturas', { recursive: true });
+const shot = n => writeFileSync(`capturas/${n}.png`, adb('exec-out', 'screencap', '-p'));
+const key = async (...k) => { for (const x of k) { adb('shell', 'input', 'keyevent', x); await wait(600); } };
+adb('shell', 'am', 'start', '-W', '-n', 'app.nemo.tv/.MainActivity');
+const page = await until('la interfaz', async () => {
+  const pid = adb('shell', 'pidof', 'app.nemo.tv').toString().trim();
+  adb('forward', 'tcp:9222', 'localabstract:webview_devtools_remote_' + pid);
+  return (await (await fetch('http://127.0.0.1:9222/json')).json()).find(p => p.url.includes('appassets'));
+}, 120000);
+const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+let id = 0; const wait4 = new Map(), errors = [];
+ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) wait4.get(d.id)?.(d); else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); };
+const send = (method, params = {}) => new Promise(r => { wait4.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const js = async e => { const r = (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+await send('Runtime.enable');
+console.log('WebView', await js('navigator.userAgent'));
+await until('la app', () => js("!!document.querySelector('nav')"));
+await js("window.S=null;0"); await wait(3000); shot('0-inicio');
+const text = s => js(`document.querySelector(${JSON.stringify(s)})?.innerText||''`);
+const state = () => js('JSON.stringify(window.S)').then(JSON.parse);
+await js(`import('/lib/player.js').then(m=>{m.play({url:'http://10.0.2.2:8000/v.mkv',title:'Prueba',heading:'Prueba de Nemo',logo:'',overview:'Un vídeo de prueba para comprobar el reproductor.',key:'prueba',skips:[],info:{title:'Prueba',sub:'Película'},subtitles:[{url:'http://10.0.2.2:8000/es.srt',lang:'spa'}]});const f=window.__player;window.__player=s=>{window.S=s;f(s)};return 1})`);
+const ok = (n, v) => { console.log((v ? 'BIEN  ' : 'MAL   ') + n); if (!v) process.exitCode = 1; };
+let s = await until('que se mueva el vídeo', async () => { const x = await state(); if (x?.error) throw new Error(x.error); return x?.playing && x.pos > 1 && x; });
+ok('se reproduce ' + s.w + 'x' + s.h + ' · ' + s.audio.length + ' audios · ' + s.text.length + ' subtítulos', s.audio.length === 2 && s.text.length === 1);
+await wait(6000); shot('1-viendo');
+await key('KEYCODE_DPAD_CENTER'); await wait(1500); shot('2-pausa'); s = await state(); ok('OK pausa', !s.playing);
+ok('capítulos en la barra', await until('capítulos', () => js("document.querySelector('.pticks').childElementCount"), 8000).catch(() => 0));
+await key('KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT'); await wait(7000); shot('3-miniaturas');
+const n = await js("document.querySelectorAll('.pstrip img').length"); ok('miniaturas: ' + n, n > 0);
+const before = s.pos; await key('KEYCODE_DPAD_CENTER'); await wait(2500); s = await state(); ok(`OK salta de ${before.toFixed(0)} a ${s.pos.toFixed(0)} s`, s.pos > before + 20);
+await key('KEYCODE_DPAD_DOWN'); await wait(1200); shot('4-panel'); ok('panel', (await text('.player')).includes('Reproducción'));
+await key('KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_CENTER'); await wait(2000); s = await state(); ok('cambia de audio', s.audio[1]?.on); shot('5-audio');
+await key('KEYCODE_BACK'); await wait(800); await key('KEYCODE_MEDIA_PLAY'); await wait(2500); s = await state(); ok('sigue tras el panel', s.playing);
+await key('KEYCODE_BACK'); await wait(1500);
+for (let i = 0; i < 2 && await js("!!document.querySelector('.player')"); i++) { await key('KEYCODE_BACK'); await wait(1500); }
+ok('Atrás cierra', !(await js("!!document.querySelector('.player')"))); shot('6-vuelta');
+ok('sin errores de la interfaz ' + errors.join(' | '), !errors.length);
+process.exit();
