@@ -70,4 +70,3 @@ async function load(type, id) {
     loadSeason: async s => (await api(`/tv/${n}/season/${s}`)).episodes.map(e => ({ id: `${sid}:${s}:${e.episode_number}`,
       season: s, episode: e.episode_number, title: e.name, overview: e.overview, thumbnail: img(e.still_path, 'w300'), released: e.air_date })) };
 }
-export const external = (type, id) => api(`/${type === 'series' ? 'tv' : 'movie'}/${id.slice(5)}/external_ids`).then(d => d.imdb_id);

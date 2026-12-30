@@ -8,7 +8,7 @@ import { play, closePlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
 import { segments } from './lib/skip.js';
 import { quality } from './lib/quality.js';
-import { available, filtering, opens } from './lib/available.js';
+import { visible, remember, opens } from './lib/available.js';
 import * as update from './lib/update.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.play;
@@ -40,26 +40,12 @@ function lazyShelf(name, load, mine, tall) {
   const s = shelf(name, busy('Cargando…'));
   s.load = async () => {
     try {
-      const items = await load(); if (mine !== turn) return;
-      if (!filtering()) return items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(t => card(t, tall))) : s.remove();
-      const shown = [];
-      await Promise.all(items.slice(0, 14).map(async (t, i) => {
-        if (!await available(t, () => mine === turn) || mine !== turn) return;
-        const c = card(t, tall), after = shown.find(x => x.i > i);
-        if (!shown.length) s.lastChild.replaceChildren(c); else after ? after.c.before(c) : s.lastChild.append(c);
-        shown.push({ i, c }); shown.sort((x, y) => x.i - y.i);
-      }));
-      if (mine === turn && !shown.length) { s.remove(); nothing(); }
+      const items = visible(await load()); if (mine !== turn) return;
+      items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(t => card(t, tall))) : s.remove();
     } catch (e) { if (mine === turn) s.lastChild.replaceChildren(busy(e.message)); }
   };
   near.observe(s);
   return s;
-}
-// Si el filtro deja la pantalla vacía, se dice por qué y cómo ver todo.
-function nothing() {
-  if (!view.matches('.rows') || view.querySelector('.shelf,.hero,.note')) return;
-  view.append(note('Tus addons no tienen nada que se pueda abrir', 'Se ocultan los títulos sin enlaces de vídeo directos. Puedes ver el catálogo entero o añadir otro addon.',
-    h('button', { class: 'main', onclick: () => { store.setPref('onlyPlayable', false); route(); } }, 'Ver todo el catálogo'), link('#/ajustes', 'Ajustes')));
 }
 function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
@@ -121,10 +107,9 @@ function hero(load, mine) {
     tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
     if (!still) again();
   }
-  load().then(async l => { if (mine !== turn) return; l = l.filter(x => x.background && x.overview);
-    if (!filtering()) items = l.slice(0, 5);
-    else { const ok = await Promise.all(l.slice(0, 10).map(t => available(t, () => mine === turn))); if (mine !== turn) return; items = l.filter((_, i) => ok[i]).slice(0, 5); }
-    items.length ? draw() : (box.remove(), nothing()); }, () => box.remove());
+  load().then(l => { if (mine !== turn) return; l = l.filter(x => x.background && x.overview);
+    items = visible(l).slice(0, 5);
+    items.length ? draw() : box.remove(); }, () => box.remove());
   return box;
 }
 nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(key)) return false; b.step(key === 'ArrowRight' ? 1 : -1); return true; };
@@ -255,8 +240,9 @@ function sources(mine, body, t, vid, sub) {
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
     for (const s of ss) opens(s) ? all.push({ q: quality(s), s }) : closed++;
     for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs);
+    if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
-  }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (mine === turn) draw(); });
+  }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
 }
 function option(s, q, addon, t, vid, sub, subs) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
@@ -382,8 +368,8 @@ function settings(mine) {
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
       ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
         h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); again(); } }, 'Quitar')))),
-    h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Solo salen los títulos con algún vídeo que se pueda abrir. Tarda algo más, porque hay que preguntar a tus addons. En Buscar siempre sale todo.'),
-      h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar títulos sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar títulos sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no'))),
+    h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Si abres una película y ningún addon tiene nada que se pueda ver, deja de salir en Inicio durante 12 horas.'),
+      h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar películas sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar películas sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no'))),
     h('section', {}, h('h2', {}, 'AllDebrid'), adBox),
     h('section', {}, h('h2', {}, 'TMDB'), tm), news,
     h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.'),

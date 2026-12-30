@@ -1,5 +1,5 @@
 // Cliente del protocolo abierto de addons de Stremio. No trae ninguno instalado.
-import { json } from './http.js';
+import { http, json } from './http.js';
 import { secret, setSecret } from './store.js';
 export const addons = () => secret('addons');
 export const base = u => u.replace(/\/manifest\.json(\?.*)?$/, '');
@@ -32,7 +32,7 @@ export function path(resource, type, id, extra) {
   const ex = extra && Object.entries(extra).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
   return `/${resource}/${encodeURIComponent(type)}/${encodeURIComponent(id)}${ex ? '/' + ex : ''}.json`;
 }
-const get = async (a, ...p) => { const { status, data } = await json(base(a.url) + path(...p)); if (status >= 400) throw new Error('Error ' + status); return data; };
+const get = async (a, ...p) => { const { status, text } = await http(base(a.url) + path(...p)); let data; try { data = JSON.parse(text); } catch { if (status < 400) throw new Error('Respuesta no válida.'); } if (status === 429) throw new Error('pide esperar unos minutos, ha recibido demasiadas consultas.'); if (status >= 400) throw new Error('Error ' + status); return data; };
 
 const extras = c => (c.extra || []).concat((c.extraSupported || []).map(name => ({ name, isRequired: (c.extraRequired || []).includes(name) })));
 const item = m => ({ type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
@@ -55,7 +55,15 @@ export async function meta(type, id) {
   return null;
 }
 export const streamAddons = (type, id) => addons().filter(a => supports(a.manifest, 'stream', type, id));
-export const streams = async (a, type, id) => (await get(a, 'stream', type, id)).streams || [];
+// Las fuentes de un título se guardan diez minutos: volver atrás y entrar no repite la consulta.
+const kept = new Map();
+export async function streams(a, type, id) {
+  const k = [a.url, type, id].join(' '), old = kept.get(k);
+  if (old && Date.now() - old.at < 6e5) return old.list;
+  const list = (await get(a, 'stream', type, id)).streams || [];
+  if (list.some(s => s.url)) { if (kept.size > 60) kept.clear(); kept.set(k, { at: Date.now(), list }); }
+  return list;
+}
 export async function subtitles(type, id) {
   const r = await Promise.allSettled(addons().filter(a => supports(a.manifest, 'subtitles', type, id)).map(a => get(a, 'subtitles', type, id)));
   return r.flatMap(x => x.status === 'fulfilled' ? x.value.subtitles || [] : []);
