@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http: https: blob:; img-src http: https: data:; media-src http: https: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#08191f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Nemo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="bar"><a class="brand" href="#/" tabindex="-1">Nemo</a><nav id="nav" aria-label="Secciones"></nav></header>
+<main id="view"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="compat.js"></script>
+<script src="vendor/hls.min.js" defer></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

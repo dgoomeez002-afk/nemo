@@ -1,0 +1,62 @@
+// Cliente del protocolo abierto de addons de Stremio. No trae ninguno instalado.
+import { json } from './http.js';
+import { secret, setSecret } from './store.js';
+export const addons = () => secret('addons');
+export const base = u => u.replace(/\/manifest\.json(\?.*)?$/, '');
+
+export function cleanUrl(raw) {
+  let u; try { u = new URL(raw.trim().replace(/^stremio:\/\//i, 'https://')); } catch { throw new Error('Escribe la dirección completa del addon, terminada en manifest.json.'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('La dirección debe empezar por https:// o http://.');
+  if (!u.pathname.endsWith('/manifest.json')) u.pathname = u.pathname.replace(/\/$/, '') + '/manifest.json';
+  return u.href;
+}
+export async function install(raw) {
+  const url = cleanUrl(raw), { data: m } = await json(url);
+  if (!m?.id || !m.name || !Array.isArray(m.resources)) throw new Error('Esa dirección no es un addon válido.');
+  if (m.behaviorHints?.configurationRequired) throw new Error('Este addon se configura antes en su web. Pega aquí la dirección que te dé.');
+  const manifest = { id: m.id, name: m.name, version: m.version, description: m.description, types: m.types || [], idPrefixes: m.idPrefixes, resources: m.resources, catalogs: m.catalogs || [] };
+  await setSecret('addons', [...addons().filter(a => a.url !== url), { url, manifest }]);
+  return manifest;
+}
+export const remove = url => setSecret('addons', addons().filter(a => a.url !== url));
+
+export function supports(m, resource, type, id) {
+  return m.resources.some(r => {
+    const full = typeof r === 'object';
+    if ((full ? r.name : r) !== resource) return false;
+    const types = full && r.types || m.types, pre = full && r.idPrefixes || m.idPrefixes;
+    return (!types?.length || types.includes(type)) && (!id || !pre?.length || pre.some(p => id.startsWith(p)));
+  });
+}
+export function path(resource, type, id, extra) {
+  const ex = extra && Object.entries(extra).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  return `/${resource}/${encodeURIComponent(type)}/${encodeURIComponent(id)}${ex ? '/' + ex : ''}.json`;
+}
+const get = async (a, ...p) => { const { status, data } = await json(base(a.url) + path(...p)); if (status >= 400) throw new Error('Error ' + status); return data; };
+
+const extras = c => (c.extra || []).concat((c.extraSupported || []).map(name => ({ name, isRequired: (c.extraRequired || []).includes(name) })));
+const item = m => ({ type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
+const row = (test, extra) => addons().flatMap(a => a.manifest.catalogs.filter(c => test(extras(c))).map(c =>
+  [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async () => ((await get(a, 'catalog', c.type, c.id, extra)).metas || []).map(item)]));
+export const rows = () => row(x => !x.some(e => e.isRequired));
+export const searchRows = q => row(x => x.some(e => e.name === 'search') && !x.some(e => e.isRequired && e.name !== 'search'), { search: q });
+
+export async function meta(type, id) {
+  for (const a of addons().filter(a => supports(a.manifest, 'meta', type, id))) {
+    try {
+      const m = (await get(a, 'meta', type, id)).meta; if (!m) continue;
+      const vids = (m.videos || []).map(v => ({ id: v.id, season: v.season ?? 1, episode: v.episode ?? v.number, title: v.title || v.name, overview: v.overview || v.description, thumbnail: v.thumbnail, released: (v.released || '').slice(0, 10) }));
+      const ns = [...new Set(vids.map(v => v.season))].sort((x, y) => (x || 999) - (y || 999));
+      return { ...item(m), id, type, streamId: m.behaviorHints?.defaultVideoId || id, genres: (m.genres || []).slice(0, 3), runtime: m.runtime || '', rating: m.imdbRating || '',
+        seasons: vids.length ? ns.map(n => ({ n, name: n ? 'Temporada ' + n : 'Especiales' })) : null,
+        loadSeason: async n => vids.filter(v => v.season === n).sort((x, y) => x.episode - y.episode) };
+    } catch { /* prueba el siguiente */ }
+  }
+  return null;
+}
+export const streamAddons = (type, id) => addons().filter(a => supports(a.manifest, 'stream', type, id));
+export const streams = async (a, type, id) => (await get(a, 'stream', type, id)).streams || [];
+export async function subtitles(type, id) {
+  const r = await Promise.allSettled(addons().filter(a => supports(a.manifest, 'subtitles', type, id)).map(a => get(a, 'subtitles', type, id)));
+  return r.flatMap(x => x.status === 'fulfilled' ? x.value.subtitles || [] : []);
+}

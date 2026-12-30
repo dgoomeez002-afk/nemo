@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+globalThis.document = {}; globalThis.location = { href: 'https://x.test/' };
+const { cleanUrl, base, path, supports } = await import('../web/lib/addons.js');
+const { toVtt, pick } = await import('../web/lib/subs.js');
+const { flatten } = await import('../web/lib/alldebrid.js');
+test('direcciones de addons', () => {
+  assert.equal(cleanUrl(' stremio://a.test/x/manifest.json '), 'https://a.test/x/manifest.json');
+  assert.equal(cleanUrl('https://a.test/x/'), 'https://a.test/x/manifest.json');
+  assert.throws(() => cleanUrl('javascript:alert(1)')); assert.throws(() => cleanUrl('hola'));
+  assert.equal(base('https://a.test/x/manifest.json'), 'https://a.test/x');
+  assert.equal(path('stream', 'series', 'tt1:1:2'), '/stream/series/tt1%3A1%3A2.json');
+  assert.equal(path('catalog', 'movie', 'c', { search: 'el mar & yo' }), '/catalog/movie/c/search=el%20mar%20%26%20yo.json');
+});
+test('recursos de addons', () => {
+  const m = { types: ['movie'], idPrefixes: ['tt'], resources: ['catalog', { name: 'stream', types: ['series'], idPrefixes: ['kk'] }] };
+  assert.ok(supports(m, 'stream', 'series', 'kk1')); assert.ok(!supports(m, 'stream', 'movie', 'kk1')); assert.ok(!supports(m, 'stream', 'series', 'tt1')); assert.ok(supports(m, 'catalog', 'movie'));
+});
+test('subtítulos', () => {
+  assert.equal(toVtt('\uFEFF1\r\n00:00:01,500 --> 00:00:02,000\r\nHola, 1,5'), 'WEBVTT\n\n1\n00:00:01.500 --> 00:00:02.000\nHola, 1,5');
+  const p = pick([{ url: 'a', lang: 'eng' }, { url: 'b', lang: 'spa' }, { url: 'b', lang: 'spa' }]); assert.deepEqual(p, [{ url: 'b', lang: 'es' }, { url: 'a', lang: 'eng' }]);
+});
+test('carpetas de AllDebrid', () => assert.deepEqual(flatten([{ n: 'd', e: [{ n: 'a.mkv', s: 1, l: 'L' }] }]), [{ name: 'a.mkv', size: 1, link: 'L' }]));

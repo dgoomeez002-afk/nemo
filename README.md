@@ -1,0 +1,40 @@
+# Nemo
+
+Reproductor multimedia para Android TV, Windows e iPhone.
+
+- Catálogo de TMDB con carátulas, sinopsis, temporadas y episodios.
+- «Mi lista» y «Seguir viendo» en cada dispositivo.
+- Los vídeos que ya tienes listos en tu cuenta de AllDebrid.
+- Addons compatibles con Stremio que devuelvan enlaces de vídeo directos. No trae ninguno instalado.
+
+Nemo no incluye ni busca contenido, y no descarga torrents. Cada persona responde de tener derecho a ver lo que abre.
+
+## Instalar
+
+| Dispositivo | Cómo |
+|---|---|
+| **Android TV / Google TV** | Descarga `Nemo-AndroidTV.apk` desde [Releases](../../releases/latest) (por ejemplo, con la app Downloader) y ábrelo. |
+| **Windows** | Descarga `Nemo-PC.exe` desde [Releases](../../releases/latest) y ábrelo. No se instala. Al no estar firmado, Windows puede mostrar un aviso. |
+| **iPhone** | Abre la web del proyecto en Safari, pulsa Compartir y «Añadir a pantalla de inicio». |
+
+Para la web: **Settings → Pages → Source: GitHub Actions** y después ejecuta «Web para iPhone» en la pestaña Actions.
+
+## Configurar
+
+En **Ajustes**: conecta AllDebrid con el código PIN, pon tu clave gratuita de TMDB y pega la dirección `manifest.json` de cada addon. En la tele es más cómodo escribir con el teclado de la app Google TV del móvil.
+
+Las claves se guardan cifradas en cada dispositivo. No las subas nunca a este repositorio.
+
+## Límites conocidos
+
+- En iPhone y PC, algunos MKV y el audio DTS o Dolby no se reproducen dentro de Nemo. El botón del reproductor los abre en VLC.
+- 4K, HDR y Dolby dependen del televisor o aparato.
+- La lista y el progreso no se sincronizan entre dispositivos.
+
+## Firma del APK
+
+Para poder actualizar sin desinstalar, el repositorio necesita dos secretos: `NEMO_KEYSTORE_B64` (almacén PKCS12 en base64, alias `nemo`) y `NEMO_KEYSTORE_PASSWORD`.
+
+## Desarrollo
+
+`web/` es la interfaz común, `android/` la app de TV y `desktop/` el programa de PC. Pruebas: `node --test tests/unit.test.mjs`.

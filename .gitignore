@@ -1,0 +1,9 @@
+node_modules/
+desktop/web/
+desktop/dist/
+android/.gradle/
+android/**/build/
+*.p12
+*.keystore
+*.jks
+.env

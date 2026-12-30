@@ -1,0 +1,43 @@
+// Mando de TV y teclado: las flechas llevan el foco al elemento más cercano en esa dirección.
+import { native } from './http.js';
+const SEL = 'a[href]:not([tabindex="-1"]),button:not([disabled]),input,select';
+const DIR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const all = () => [...(document.querySelector('.overlay') || document).querySelectorAll(SEL)].filter(e => e.getClientRects().length);
+
+export function move(key) {
+  const [dx, dy] = DIR[key], cur = document.activeElement, els = all();
+  if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
+  const a = cur.getBoundingClientRect(); let best, score = Infinity;
+  for (const e of els) {
+    if (e === cur) continue;
+    const b = e.getBoundingClientRect(); let main, cross;
+    if (dx) {
+      if (b.top >= a.bottom || b.bottom <= a.top) continue;
+      main = dx > 0 ? b.left - a.right : a.left - b.right; cross = Math.abs(b.top + b.bottom - a.top - a.bottom) / 2;
+    } else {
+      main = dy > 0 ? b.top - a.bottom : a.top - b.bottom;
+      cross = Math.max(0, b.left - a.right, a.left - b.right) + Math.abs(b.left - a.left) * .05;
+    }
+    if (main < -4) continue;
+    const s = Math.max(0, main) * (dx ? 1 : 3) + cross;
+    if (s < score) { score = s; best = e; }
+  }
+  if (!best) return false;
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ block: best.closest('#bar') ? 'nearest' : 'center', inline: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  return true;
+}
+let editing = null;
+export function start() {
+  document.addEventListener('keydown', e => {
+    const el = document.activeElement, text = el?.matches('input');
+    if (e.target.closest?.('video')) return;
+    if (e.key in DIR && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (el?.matches('select') || (text && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return;
+      if (move(e.key)) e.preventDefault();
+    } else if (e.key === 'Enter' && text && native?.keyboard && editing !== el) {
+      editing = el; e.preventDefault(); native.keyboard();
+    }
+  });
+  document.addEventListener('focusout', () => { editing = null; });
+}
