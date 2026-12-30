@@ -1,6 +1,5 @@
 name: Probar la actualización del PC
 on:
-  push: { branches: [actualizador] }
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
