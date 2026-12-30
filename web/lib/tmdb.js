@@ -1,5 +1,5 @@
 import { json } from './http.js';
-import { secret } from './store.js';
+import { secret, kid } from './store.js';
 const img = (p, s) => p ? 'https://image.tmdb.org/t/p/' + s + p : null;
 
 export async function api(path, params = {}, key = secret('tmdb')) {
@@ -13,16 +13,48 @@ export async function api(path, params = {}, key = secret('tmdb')) {
 const score = n => n ? n.toFixed(1).replace('.', ',') : '';
 const item = (x, type) => ({ type: type || (x.media_type === 'tv' ? 'series' : x.media_type), id: 'tmdb:' + x.id, title: x.title || x.name, rating: score(x.vote_average),
   year: (x.release_date || x.first_air_date || '').slice(0, 4), poster: img(x.poster_path, 'w342'), background: img(x.backdrop_path, 'w1280'), thumb: img(x.backdrop_path, 'w500'), overview: x.overview });
-const list = (path, type, params) => api(path, params).then(d => (d.results || []).filter(x => type || ['movie', 'tv'].includes(x.media_type)).map(x => item(x, type)));
+// ---------- perfil infantil: solo pasa lo que tiene edad conocida y dentro del límite ----------
+const US = { G: 0, PG: 7, 'PG-13': 12, R: 17, 'NC-17': 18, 'TV-Y': 0, 'TV-Y7': 7, 'TV-Y7-FV': 7, 'TV-G': 0, 'TV-PG': 10, 'TV-14': 14, 'TV-MA': 18 };
+const spain = s => /^\d+/.test(s) ? parseInt(s, 10) : /^(A|AI|A\/I|TP|T|APTA)$/.test(s) ? 0 : /^X$/.test(s) ? 18 : null;
+// Con varias calificaciones manda la más alta. Sin ninguna, null.
+export function ageOf(results) {
+  const all = (results || []).flatMap(r => (r.release_dates ? r.release_dates.map(x => x.certification) : [r.rating]).map(s => String(s || '').trim().toUpperCase()).map(s => r.iso_3166_1 === 'ES' ? spain(s) : r.iso_3166_1 === 'US' ? US[s] ?? null : null)).filter(n => n != null);
+  return all.length ? Math.max(...all) : null;
+}
+let ages = null;
+const known = () => { if (!ages) try { ages = JSON.parse(localStorage.getItem('nemo.ages')) || {}; } catch { ages = {}; } return ages; };
+export async function allowed(t) {
+  const max = kid(); if (!max) return true;
+  const n = /^tmdb:(\d+)$/.exec(t.id)?.[1], k = (t.type === 'series' ? 's' : 'm') + n; if (!n) return false;
+  if (!(k in known())) {
+    try { ages[k] = ageOf((await api(t.type === 'series' ? `/tv/${n}/content_ratings` : `/movie/${n}/release_dates`)).results) ?? 99; } catch { return false; }
+    try { const all = Object.entries(ages); if (all.length > 3000) ages = Object.fromEntries(all.slice(-2000)); localStorage.setItem('nemo.ages', JSON.stringify(ages)); } catch { /* sin sitio */ }
+  }
+  return ages[k] <= max;
+}
+async function screen(items) { if (!kid()) return items; const ok = await Promise.all(items.map(allowed)); return items.filter((_, i) => ok[i]); }
+const list = async (path, type, params) => {
+  const raw = ((await api(path, params)).results || []).filter(x => type || ['movie', 'tv'].includes(x.media_type)), out = await screen(raw.map(x => item(x, type)));
+  out.last = raw.length < 20; return out;
+};
 
 export const GENRES = {
   movie: [[28, 'Acción'], [35, 'Comedia'], [18, 'Drama'], [878, 'Ciencia ficción'], [53, 'Suspense'], [27, 'Terror'], [16, 'Animación'], [99, 'Documental'], [10751, 'Familia']],
   series: [[10759, 'Acción y aventura'], [35, 'Comedia'], [18, 'Drama'], [10765, 'Ciencia ficción y fantasía'], [80, 'Crimen'], [9648, 'Misterio'], [16, 'Animación'], [99, 'Documental']],
 };
-export const genre = (type, id, page = 1) => list('/discover/' + (type === 'series' ? 'tv' : 'movie'), type, { with_genres: id, sort_by: 'popularity.desc', 'vote_count.gte': 80, page });
-export const trending = type => list(`/trending/${type === 'series' ? 'tv' : type === 'movie' ? 'movie' : 'all'}/week`, type);
+const KIDS = { movie: [[10751, 'Para toda la familia'], [16, 'Animación'], [12, 'Aventuras'], [35, 'Comedias'], [14, 'Fantasía']], series: [[10762, 'Series infantiles'], [16, 'Series de animación'], [10751, 'Series para toda la familia']] };
+export const genres = type => (kid() ? KIDS : GENRES)[type] || [];
+export const genre = (type, id, page = 1, more = {}) => list('/discover/' + (type === 'series' ? 'tv' : 'movie'), type, { with_genres: id, sort_by: 'popularity.desc', 'vote_count.gte': kid() ? 30 : 80, page,
+  ...(kid() && type !== 'series' ? { certification_country: 'US', certification: kid() > 7 ? 'G|PG|PG-13' : 'G|PG' } : {}), ...more });
+export const trending = type => kid() ? genre(type || 'movie', type === 'series' ? 10762 : 10751) : list(`/trending/${type === 'series' ? 'tv' : type === 'movie' ? 'movie' : 'all'}/week`, type);
 export const similar = t => list(`/${t.type === 'series' ? 'tv' : 'movie'}/${t.id.slice(5)}/recommendations`, t.type);
 export function rows(type, seen) {
+  if (kid()) {
+    const of = t => KIDS[t].map(([id, name]) => [name, () => genre(t, id)]);
+    if (type) return of(type);
+    const [m, s] = [of('movie'), of('series')];
+    return [seen && ['Porque viste ' + seen.title, () => similar(seen)], m[0], s[0], m[1], m[2], s[1], ['Las mejor valoradas', () => genre('movie', 10751, 1, { sort_by: 'vote_average.desc', 'vote_count.gte': 1000 })], m[3], m[4]].filter(Boolean);
+  }
   if (type) return [['Populares', () => list(type === 'series' ? '/tv/popular' : '/movie/popular', type)], ['Mejor valoradas', () => list(type === 'series' ? '/tv/top_rated' : '/movie/top_rated', type)],
     ...GENRES[type].map(([id, name]) => [name, () => genre(type, id)])];
   return [
@@ -37,6 +69,7 @@ export function rows(type, seen) {
 export const search = q => list('/search/multi', null, { query: q });
 
 const cache = new Map();
+export const forget = () => cache.clear(); // al cambiar de perfil
 export function meta(type, id) {
   const k = type + id;
   if (!cache.has(k)) {
@@ -65,7 +98,7 @@ async function load(type, id) {
   return { ...item(d, type), streamId: sid, genres: d.genres.map(g => g.name).slice(0, 2), age: /^\d+$/.test(age) ? age + '+' : age,
     runtime: tv ? (real ? `${real} temporada${real > 1 ? 's' : ''}` : '') : time(d.runtime), logo: logo ? img(logo.file_path, 'w500') : null, trailer: clip?.key || null,
     cast: (d.credits?.cast || []).slice(0, 4).map(c => c.name), by: tv ? (d.created_by || []).map(c => c.name).slice(0, 2) : (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name).slice(0, 2),
-    similar: (d.recommendations?.results || []).map(x => item(x, type)),
+    similar: await screen((d.recommendations?.results || []).slice(0, kid() ? 12 : 40).map(x => item(x, type))),
     seasons: seasons && seasons.map(s => ({ n: s.season_number, name: s.name })).sort((a, b) => (a.n || 999) - (b.n || 999)),
     loadSeason: async s => (await api(`/tv/${n}/season/${s}`)).episodes.map(e => ({ id: `${sid}:${s}:${e.episode_number}`,
       season: s, episode: e.episode_number, title: e.name, overview: e.overview, thumbnail: img(e.still_path, 'w300'), released: e.air_date })) };

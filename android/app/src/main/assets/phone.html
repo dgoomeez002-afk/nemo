@@ -4,7 +4,7 @@
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:28px 20px 60px;background:#08191f;color:#eef5f0;font:17px/1.5 system-ui,sans-serif;display:grid;gap:36px;grid-template-columns:minmax(0,1fr)}
 h1,h2,p,ul{margin:0}h1{font-size:2rem;line-height:1.1}h2{font-size:1.25rem}section,form,header{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}p,li{color:#a3c0c4}a{color:#eab558}
-input,button,.btn{font:inherit;width:100%;min-height:50px;padding:11px 16px;border-radius:10px;border:1px solid #2c5461;background:#12303a;color:#eef5f0}input::placeholder{color:#a3c0c4}
+input,select,button,.btn{font:inherit;width:100%;min-height:50px;padding:11px 16px;border-radius:10px;border:1px solid #2c5461;background:#12303a;color:#eef5f0}input::placeholder{color:#a3c0c4}
 button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:700;text-align:center;text-decoration:none}button:disabled{opacity:.6}:focus-visible{outline:3px solid #eab558;outline-offset:3px}
 .ok{color:#8fe0b0}.bad{color:#ffb4a4}section:target h2{color:#eab558}ul{padding-left:20px;overflow-wrap:anywhere}[hidden]{display:none!important}
 </style></head><body>
@@ -14,6 +14,7 @@ button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:70
 <section id="addons"><h2>Addons</h2><ul id="list"></ul>
 <a class="btn" href="https://pelis-addon.com/configure" target="_blank" rel="noopener noreferrer">Addon Recomendado</a>
 <form id="exf"><input id="exv" type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dirección del addon" placeholder="https://…/manifest.json"><button>Añadir addon</button></form><p id="exm" role="status"></p></section>
+<section id="perfiles" hidden><h2>Foto de perfil</h2><p>Elige un perfil de la tele y una foto. Solo se guarda en la tele.</p><select id="who" aria-label="Perfil"></select><input id="pic" type="file" accept="image/jpeg,image/png,image/webp" hidden><button id="picgo">Elegir foto</button><p id="picm" role="status"></p></section>
 <script>
 const $ = id => document.getElementById(id);
 async function ask(q) {
@@ -29,7 +30,20 @@ function show(s) {
   else if ($('adlink').hidden) { say($('ad'), 'Se confirma en la web de AllDebrid, sin escribir tu contraseña aquí.'); $('adgo').hidden = false; }
   if (s.tmdb) say($('tm'), 'Conectado. Pega otra clave si quieres cambiarla.', 'ok'); else if (!$('tm').className) say($('tm'), 'Da carátulas, sinopsis y temporadas.');
   $('list').replaceChildren(...s.addons.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
+  const all = s.profiles || [], k = JSON.stringify(all); $('perfiles').hidden = !all.length;
+  if ($('who').dataset.k !== k) { const was = $('who').value; $('who').dataset.k = k; $('who').replaceChildren(...all.map(p => new Option(p.name, p.id))); if (all.some(p => p.id === was)) $('who').value = was; }
 }
+$('picgo').onclick = () => $('pic').click();
+$('pic').onchange = async () => {
+  const f = $('pic').files[0]; if (!f) return; $('picgo').disabled = true; say($('picm'), 'Enviando…');
+  try {
+    const img = await createImageBitmap(f), side = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 192;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
+    const data = [.82, .6, .4].map(q => c.toDataURL('image/jpeg', q)).find(d => d.length < 30000);
+    show(await ask({ action: 'photo', value: JSON.stringify({ id: $('who').value, data }) })); say($('picm'), 'Foto guardada en la tele.', 'ok');
+  } catch (x) { say($('picm'), x.message || 'No se ha podido usar esa foto.', 'bad'); }
+  $('pic').value = ''; $('picgo').disabled = false;
+};
 function form(f, input, out, action, done) {
   f.onsubmit = async e => {
     e.preventDefault(); const value = input.value.trim(), b = f.querySelector('button'); if (!value) return;

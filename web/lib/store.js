@@ -46,29 +46,50 @@ async function flush() {
 export const secret = k => secrets[k];
 export const setSecret = (k, v) => { secrets[k] = v; return flush(); };
 
-export const myList = () => read('nemo.list', []);
+// ---------- perfiles ----------
+// Cada perfil guarda lo suyo con su id al final. El primero no lleva id: conserva lo que ya había antes de haber perfiles.
+// Las cuentas y los addons son comunes a todos.
+let me = '';
+const own = (n, id = me) => 'nemo.' + n + (id ? '.' + id : '');
+export const profiles = () => { const l = read('nemo.profiles', null); return Array.isArray(l) && l.length ? l : [{ id: '', name: 'Mi perfil', face: 'a1' }]; };
+export const profile = () => profiles().find(p => p.id === me) || profiles()[0];
+export const kid = () => profile().kid || 0; // edad máxima, o 0 si es un perfil normal
+export const lastProfile = () => read('nemo.last', '');
+export function useProfile(id) { me = profiles().some(p => p.id === id) ? id : profiles()[0].id; write('nemo.last', me); }
+export function saveProfile(p) {
+  const l = profiles(), i = l.findIndex(x => x.id === p.id);
+  if (i >= 0) l[i] = p; else { p.id = Date.now().toString(36); l.push(p); if (pref('width')) write(own('prefs', p.id), { width: pref('width') }); }
+  return write('nemo.profiles', l) ? p : null;
+}
+export function removeProfile(id) {
+  write('nemo.profiles', profiles().filter(p => p.id !== id));
+  for (const n of ['list', 'progress', 'prefs']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+}
+export const stamp = () => { try { return localStorage.getItem(own('progress')) || ''; } catch { return ''; } };
+
+export const myList = () => read(own('list'), []);
 export const inList = id => myList().some(x => x.id === id);
 export function toggleList(item) {
   const l = myList(), on = l.some(x => x.id === item.id);
-  write('nemo.list', on ? l.filter(x => x.id !== item.id) : [item, ...l]);
+  write(own('list'), on ? l.filter(x => x.id !== item.id) : [item, ...l]);
   return !on;
 }
-export const progress = key => read('nemo.progress', {})[key];
+export const progress = key => read(own('progress'), {})[key];
 export function saveProgress(key, info, pos, dur) {
   if (!key || !(pos > 5) || !(dur > 0) || !isFinite(dur)) return;
-  const all = read('nemo.progress', {});
+  const all = read(own('progress'), {});
   all[key] = { ...info, key, pos, dur, done: pos / dur > 0.93, at: Date.now() };
   const keep = Object.values(all).sort((a, b) => b.at - a.at).slice(0, 400);
-  write('nemo.progress', Object.fromEntries(keep.map(x => [x.key, x])));
+  write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x])));
 }
-export function dropProgress(key) { const a = read('nemo.progress', {}); delete a[key]; write('nemo.progress', a); }
+export function dropProgress(key) { const a = read(own('progress'), {}); delete a[key]; write(own('progress'), a); }
 // Sale de Inicio pero conserva el punto; al volver a verlo se guarda de nuevo sin la marca.
-export function hideProgress(key) { const a = read('nemo.progress', {}); if (a[key]) a[key].hidden = true; write('nemo.progress', a); }
-export const watching = () => Object.values(read('nemo.progress', {})).filter(x => !x.done && !x.hidden).sort((a, b) => b.at - a.at).slice(0, 20);
+export function hideProgress(key) { const a = read(own('progress'), {}); if (a[key]) a[key].hidden = true; write(own('progress'), a); }
+export const watching = () => Object.values(read(own('progress'), {})).filter(x => !x.done && !x.hidden).sort((a, b) => b.at - a.at).slice(0, 20);
 // Último título del catálogo que se ha visto, para recomendar, y último episodio a medias de una serie.
-const recent = () => Object.values(read('nemo.progress', {})).sort((a, b) => b.at - a.at);
+const recent = () => Object.values(read(own('progress'), {})).sort((a, b) => b.at - a.at);
 export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));
 export const lastEpisode = id => recent().find(x => x.id === id && !x.done);
-export const pref = (k, d) => read('nemo.prefs', {})[k] ?? d;
-export const setPref = (k, v) => write('nemo.prefs', { ...read('nemo.prefs', {}), [k]: v });
+export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
+export const setPref = (k, v) => write(own('prefs'), { ...read(own('prefs'), {}), [k]: v });
 export const lastOf = id => recent().find(x => x.id === id);

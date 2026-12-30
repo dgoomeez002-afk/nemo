@@ -11,6 +11,7 @@ import { quality } from './lib/quality.js';
 import { visible, remember, opens } from './lib/available.js';
 import { palette, hsl, hex } from './lib/color.js';
 import * as update from './lib/update.js';
+import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.load;
 const go = hash => { location.hash = hash; };
@@ -56,7 +57,7 @@ const shows = id => store.pref('home.' + id, true), unfinished = () => shows('wa
 // Menú de un título: se abre manteniendo OK o el dedo encima, o con el botón derecho.
 let popup = null, enter = false;
 addEventListener('keydown', e => { if (e.key === 'Enter') enter = true; }, true); addEventListener('keyup', e => { if (e.key === 'Enter') enter = false; }, true);
-function closeMenu(refocus = true) { if (!popup) return false; const { box, from } = popup; popup = null; box.remove(); if (refocus && from.isConnected) from.focus({ preventScroll: true }); return true; }
+function closeMenu(refocus = true) { if (!popup) return false; const { box, from, done } = popup; popup = null; box.remove(); done?.(); if (refocus && from.isConnected) from.focus({ preventScroll: true }); return true; }
 function openMenu(from, title, text, actions) {
   closeMenu(false);
   let held = enter; const born = Date.now(); // OK sigue pulsado al abrirse: no debe elegir nada hasta soltarlo
@@ -66,6 +67,53 @@ function openMenu(from, title, text, actions) {
   box.addEventListener('keyup', () => { held = false; }, true);
   popup = { box, from }; document.body.append(box); box.querySelector('button').focus();
 }
+// Teclado de 4 cifras. ask(pin) devuelve el texto del error, o nada si vale. Resuelve con el PIN, o null si se cancela.
+function pinPad(title, ask) {
+  closeMenu(false);
+  return new Promise(resolve => {
+    const from = document.activeElement; let pin = '', busy = false, result = null;
+    const dots = h('div', { class: 'dots4', role: 'status' }), note = h('p', { role: 'alert' }), draw = () => { dots.replaceChildren(...[0, 1, 2, 3].map(i => h('i', { class: i < pin.length ? 'on' : null }))); dots.setAttribute('aria-label', pin.length + ' de 4 cifras'); };
+    async function add(n) {
+      if (busy || pin.length > 3) return; pin += n; note.textContent = ''; draw(); if (pin.length < 4) return;
+      busy = true; const wrong = await ask(pin); busy = false;
+      if (popup?.box !== box) return;
+      if (wrong) { note.textContent = wrong; pin = ''; draw(); } else { result = pin; closeMenu(); }
+    }
+    const back = () => { pin = pin.slice(0, -1); draw(); };
+    const box = h('div', { class: 'overlay sheet pop pad', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div', {}, h('h2', {}, title), dots, note,
+      h('div', { class: 'keys' }, [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => h('button', { onclick: () => add(n) }, String(n))), h('button', { onclick: () => closeMenu() }, 'Cancelar'), h('button', { onclick: () => add(0) }, '0'), h('button', { onclick: back }, 'Borrar'))));
+    box.addEventListener('keydown', e => { if (/^\d$/.test(e.key)) add(e.key); else if (e.key === 'Backspace') { e.preventDefault(); back(); } else if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
+    popup = { box, from, done: () => resolve(result) }; document.body.append(box); draw(); box.querySelector('.keys button').focus();
+  });
+}
+let misses = 0, until = 0;
+const unlock = p => !p.pin ? Promise.resolve('') : pinPad('PIN de ' + p.name, async pin => {
+  if (Date.now() < until) return `Espera ${Math.ceil((until - Date.now()) / 1000)} segundos.`;
+  if (await pinOpens(p.pin, pin)) { misses = 0; return ''; }
+  if (++misses >= 5) { misses = 0; until = Date.now() + 30000; return 'Demasiados intentos. Espera 30 segundos.'; }
+  return 'Ese no es el PIN.';
+});
+
+// ---------- ¿quién está viendo? ----------
+let choosing = null;
+function closeWho() { if (!choosing?.free) return false; const { box, from } = choosing; choosing = null; box.remove(); if (from?.isConnected) from.focus({ preventScroll: true }); return true; }
+function who(free) {
+  if (choosing) return;
+  const all = store.profiles(), at = free ? store.profile().id : store.lastProfile();
+  const box = h('div', { class: 'overlay who', role: 'dialog', 'aria-modal': 'true', 'aria-label': '¿Quién está viendo?' }, h('h1', {}, '¿Quién está viendo?'),
+    h('div', { class: 'people' }, all.map(p => h('button', { 'data-id': p.id, onclick: async () => { if (await unlock(p) !== null) enterAs(p.id); } }, face(p.face), h('strong', {}, p.name), h('small', {}, p.kid ? 'Infantil' : p.pin ? 'Con PIN' : '')))),
+    free ? h('div', { class: 'actions' }, store.kid() ? null : h('button', { onclick: () => { closeWho(); go('#/ajustes/perfiles'); } }, 'Editar perfiles'), h('button', { onclick: closeWho }, 'Cancelar')) : null);
+  choosing = { box, free, from: document.activeElement }; document.body.append(box);
+  ([...box.querySelectorAll('.people button')].find(b => b.dataset.id === at) || box.querySelector('button')).focus();
+}
+function enterAs(id) {
+  const started = !!here;
+  store.useProfile(id); try { sessionStorage.setItem('nemo.now', JSON.stringify(id)); } catch { /* da igual */ }
+  if (choosing) { choosing.box.remove(); choosing = null; }
+  tmdb.forget(); kept.clear(); here = null; theme(); if (sizable) scale();
+  if (started && location.hash.replace(/^#\/?/, '')) go('#/'); else route();
+}
+
 function onHold(el, fn) {
   let timer, since = 0, done = false, x = 0, y = 0;
   const stop = () => { clearTimeout(timer); timer = 0; }, fire = () => { stop(); if (done) return; done = true; fn(); };
@@ -203,17 +251,18 @@ nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['Arrow
 // ---------- pantallas ----------
 const cats = (type, list, extra = []) => h('nav', { class: 'cats', 'aria-label': 'Categorías' }, extra, list.map(([id, name]) => h('a', { href: `#/genero/${type}/${id}/${enc(name)}` }, name)));
 function browse(mine, type) {
-  const on = !!store.secret('tmdb'), want = id => type || shows(id), watching = type ? [] : unfinished(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...ext.rows(type)];
-  const rows = [...(on ? tmdb.rows(type, want('similar') ? store.lastSeen() : null).filter(([n]) => want('popular') || n.startsWith('Porque viste')) : []), ...(want('addons') ? ext.rows(type) : [])];
+  const on = !!store.secret('tmdb'), want = id => type || shows(id), watching = type ? [] : unfinished(), kid = store.kid(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...(kid ? [] : ext.rows(type))];
+  const rows = [...(on ? tmdb.rows(type, want('similar') ? store.lastSeen() : null).filter(([n]) => want('popular') || n.startsWith('Porque viste')) : []), ...(want('addons') && !kid ? ext.rows(type) : [])];
   view.classList.add('rows');
   view.replaceChildren(...[
     on && want('hero') && hero(() => tmdb.trending(type), mine, type),
-    on && !tv && want('cats') && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
+    on && !tv && want('cats') && cats(type || 'movie', tmdb.genres(type || 'movie'), type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
     watching.length && resumeShelf(watching),
     all.length && !rows.length && !watching.length && !(on && (want('hero') || want('cats'))) && note('Inicio está vacío', 'Has ocultado todas sus filas. Puedes volver a mostrarlas en Ajustes.', link('#/ajustes/personalizacion', 'Elegir qué se ve', 'main')),
-    !all.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
+    !all.length && kid && note('Falta conectar TMDB', 'El perfil infantil lo necesita para saber la edad de cada título. Conéctalo desde un perfil normal, en Ajustes.', h('button', { class: 'main', onclick: () => who(true) }, 'Cambiar de perfil')),
+    !all.length && !kid && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
-    on && tv && want('cats') && cats(type || 'movie', tmdb.GENRES[type || 'movie']),
+    on && tv && want('cats') && cats(type || 'movie', tmdb.genres(type || 'movie')),
   ].filter(Boolean));
   if (tv && !type && !view.querySelector('.hero') && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
 }
@@ -223,21 +272,21 @@ async function genrePage(mine, type, id, name) {
   let page = 0;
   async function load() {
     more.disabled = true;
-    try { const l = await tmdb.genre(type, id, ++page); if (mine !== turn) return; grid.append(...l.map(card)); if (l.length < 20) more.remove(); }
+    try { const l = await tmdb.genre(type, id, ++page); if (mine !== turn) return; grid.append(...l.map(card)); if (l.last) more.remove(); else if (!l.length && page < 6) return load(); }
     catch (e) { page--; toast(e.message); }
     more.disabled = false;
   }
-  view.replaceChildren(h('h1', {}, name || 'Categoría'), cats(type, tmdb.GENRES[type] || []), grid, h('div', {}, more));
+  view.replaceChildren(h('h1', {}, name || 'Categoría'), cats(type, tmdb.genres(type)), grid, h('div', {}, more));
   await load();
 }
 
 // Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, tendencias y categorías.
 function ideas(mine, out) {
-  if (!store.secret('tmdb')) return out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
+  if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
   const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
   out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
     lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean),
-    h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.GENRES.movie)));
+    h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.genres('movie'))));
 }
 
 // Resultados: en el móvil, dos columnas de carátulas hacia abajo; en pantallas grandes, una fila.
@@ -251,7 +300,7 @@ function search(mine, q = '') {
   const out = h('div', { class: 'stack' });
   view.replaceChildren(h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) go('#/buscar/' + enc(v)); } }, input, h('button', { class: 'main' }, 'Buscar')), out);
   if (!q) { if (!tv && innerWidth > 900) input.focus({ preventScroll: true }); return ideas(mine, out); }
-  const rows = [...(store.secret('tmdb') ? [['TMDB', () => tmdb.search(q)]] : []), ...ext.searchRows(q)];
+  const rows = [...(store.secret('tmdb') ? [['TMDB', () => tmdb.search(q)]] : []), ...(store.kid() ? [] : ext.searchRows(q))];
   if (!rows.length) return out.append(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
   let left = rows.length, hits = 0;
   const state = busy('Buscando…'); out.append(state);
@@ -269,7 +318,9 @@ async function detail(mine, type, id, vid) {
   view.replaceChildren(busy('Cargando…'));
   let m = null;
   if (store.secret('tmdb') && (/^tt\d/.test(id) || id.startsWith('tmdb:'))) m = await tmdb.meta(type, id).catch(e => { if (!ext.addons().length) throw e; return null; });
-  if (!m) m = await ext.meta(type, id);
+  if (!m && !store.kid()) m = await ext.meta(type, id);
+  if (mine !== turn) return;
+  if (store.kid() && !(m && await tmdb.allowed({ type, id: m.id }))) { if (mine === turn) view.replaceChildren(note('No disponible en este perfil', 'Este título no es para la edad del perfil, o no se sabe para qué edad es.', link('#/', 'Volver al inicio', 'main'))); return; }
   if (mine !== turn) return;
   if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
@@ -286,7 +337,7 @@ async function detail(mine, type, id, vid) {
   const menu = h('div', { class: 'menu' },
     vid ? h('a', { class: 'btn', href: titleHash(saved) }, icon('list'), 'Todos los episodios') : null,
     ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : null,
-    m.trailer ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Ver tráiler') : null,
+    m.trailer && !store.kid() ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Ver tráiler') : null,
     fav, swap,
     half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Empezar desde el inicio') : null);
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), h('div', { class: 'duo' },
@@ -339,7 +390,7 @@ function sources(mine, body, t, vid, sub, extra) {
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
-    for (const s of ss) opens(s) ? all.push({ q: quality(s), s }) : closed++;
+    for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s }) : closed++;
     for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
@@ -390,7 +441,7 @@ async function waitPin(p, mine) {
   return false;
 }
 
-const setupState = () => ({ tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name) });
+const setupState = () => ({ tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name), profiles: store.profiles().map(({ id, name }) => ({ id, name })) });
 // Abre la página para el móvil (una por pantalla) y atiende lo que llega. Devuelve su dirección.
 let pairing = null;
 function pair(mine, changed) {
@@ -402,6 +453,10 @@ function pair(mine, changed) {
     state: setupState,
     tmdb: async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); toast('TMDB conectado.'); return done(); },
     addon: async v => { const { name } = await ext.install(v); toast(name + ' añadido.'); return { ...done(), added: name }; },
+    photo: async v => {
+      const { id, data } = JSON.parse(v), p = store.profiles().find(x => x.id === id); if (!p || !photo(data)) throw new Error('No se ha podido usar esa foto.');
+      p.face = data; if (!store.saveProfile(p)) throw new Error('No queda sitio en la tele.'); toast('Foto de ' + p.name + ' guardada.'); drawSide(); return done();
+    },
     alldebrid: async () => {
       if (!pin) {
         pin = await ad.pinStart();
@@ -499,14 +554,16 @@ function settings(mine, part) {
     h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); drawAddons(); } }, 'Quitar'))));
   drawAddons();
   const state = h('ul', { class: 'state' }), drawState = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
-  const remote = native?.setupStart ? pair(mine, () => { drawAddons(); adForm(); drawState(); }) : null;
+  const kid = store.kid(), people = h('div', { class: 'box' });
+  const remote = native?.setupStart && !kid ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
     personalizacion: ['Personalización', () => [sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
       onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
-      h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
+      h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.filter(([id]) => !kid || id !== 'addons').map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
         onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
       h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
+    perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people); }],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
       ? h('div', { class: 'pair' }, qr(remote), h('div', { class: 'stack' }, h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás conectar AllDebrid y TMDB, y enviar addons.'), h('p', {}, 'Deja esta pantalla abierta hasta terminar.'), state))
       : h('p', {}, 'La tele no detecta la red local. Conéctala a la misma wifi que el móvil y vuelve a entrar en Ajustes.')); }] } : {}),
@@ -524,6 +581,43 @@ function settings(mine, part) {
       return h('section', {}, h('h2', {}, 'Versiones'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
         native?.version ? h('button', { class: 'main', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } b.disabled = false; } }, 'Buscar actualizaciones') : null, log); }],
   };
+  // ---------- perfiles ----------
+  function listPeople() {
+    people.idle = true;
+    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { if (await unlock(p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
+      h('div', { class: 'actions' }, h('button', { class: 'main', onclick: () => editPerson(null) }, icon('plus'), 'Añadir perfil'), store.profiles().length > 1 ? h('button', { onclick: () => who(true) }, 'Cambiar de perfil') : null),
+      ...(remote ? [h('div', { class: 'mini' }, qr(remote + '#perfiles'), h('p', {}, 'Escanéalo para poner una foto a un perfil desde el móvil.'))] : []));
+  }
+  function editPerson(old) {
+    people.idle = false;
+    const p = { name: '', face: Object.keys(FACES)[store.profiles().length % 8], ...old }, only = old && !old.kid && store.profiles().filter(x => !x.kid).length === 1;
+    const name = h('input', { value: p.name, maxlength: 20, placeholder: 'Nombre', 'aria-label': 'Nombre del perfil', autocomplete: 'off' }), big = h('div', { class: 'big' });
+    const faces = h('div', { class: 'faces' }), kinds = h('div', { class: 'swatches' }), pins = h('div', { class: 'box' });
+    const pickFace = id => { p.face = id; draw(); };
+    faces.append(...Object.keys(FACES).map((id, i) => h('button', { 'data-id': id, 'aria-label': 'Dibujo ' + (i + 1), onclick: () => pickFace(id) }, face(id))));
+    const file = tv ? null : h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) try { pickFace(await shrink(f)); } catch { toast('No se ha podido usar esa foto. Prueba con otra.'); } } });
+    kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; draw(); } }, t)));
+    async function setPin() { const pin = await pinPad('Elige un PIN de 4 cifras', async () => ''); if (!pin) return; const again = await pinPad('Repite el PIN', async x => x === pin ? '' : 'No coincide con el primero.'); if (again) { p.pin = await lock(pin); draw(); } }
+    function draw() {
+      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0))));
+      const held = pins.contains(document.activeElement);
+      pins.replaceChildren(...(p.kid ? [h('p', {}, 'Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.'), store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id) ? h('p', {}, 'Pon un PIN a los perfiles normales: sin él, se puede entrar en ellos.') : ''] : [h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]).filter(Boolean));
+      for (const b of [...faces.children, ...kinds.children, ...pins.querySelectorAll('button')]) b.type = 'button'; // que no envíen el formulario
+      if (held) pins.querySelector('button')?.focus({ preventScroll: true });
+    }
+    function save(e) {
+      e?.preventDefault(); p.name = name.value.trim(); if (!p.name) { toast('Escribe un nombre para el perfil.'); return name.focus(); }
+      const mineNow = old && p.id === store.profile().id, wasKid = store.kid(), done = store.saveProfile(p); if (!done) return toast('No queda sitio para guardar el perfil.');
+      toast(old ? 'Perfil guardado.' : 'Perfil creado.'); drawSide(); if (mineNow && wasKid !== store.kid()) return enterAs(p.id); listPeople(); people.querySelector('button').focus();
+    }
+    const erase = b => openMenu(b, 'Eliminar ' + p.name, 'Se borran sus favoritos, su «Seguir viendo» y sus ajustes. No se puede deshacer.', [['Cancelar', null], ['Eliminar perfil', () => { const now = p.id === store.profile().id; store.removeProfile(p.id); toast('Perfil eliminado.'); if (now) return enterAs(store.profiles().find(x => !x.kid).id); listPeople(); people.querySelector('button').focus(); }]]);
+    people.replaceChildren(h('form', { class: 'editor', onsubmit: save }, h('div', { class: 'who-is' }, big, name), h('h3', {}, 'Imagen'), faces,
+      tv ? h('p', { class: 'fine' }, 'Para poner una foto, guarda el perfil y escanea el código con el móvil.') : h('div', {}, file, h('button', { type: 'button', onclick: () => file.click() }, 'Elegir una foto')),
+      h('h3', {}, 'Tipo de perfil'), kinds, only ? h('p', { class: 'fine' }, 'Tiene que quedar al menos un perfil normal.') : null, pins,
+      h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Guardar'), h('button', { type: 'button', onclick: () => { listPeople(); people.querySelector('button').focus(); } }, 'Cancelar'), old && !only ? h('button', { type: 'button', onclick: e => erase(e.currentTarget) }, 'Eliminar') : null)));
+    draw(); if (tv) scrollTo(0, 0); (old ? people.querySelector('.faces button') : name).focus({ preventScroll: true });
+  }
+  if (kid) for (const k of Object.keys(panels)) if (!['personalizacion', 'versiones'].includes(k)) delete panels[k];
   if (!panels[part]) part = 'personalizacion';
   const panel = h('div', { class: 'panel' }), menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, name)));
   function open(id) {
@@ -539,7 +633,7 @@ function settings(mine, part) {
 // Cada pantalla visitada se guarda tal cual para volver a ella con Atrás en el mismo punto.
 history.scrollRestoration = 'manual';
 const kept = new Map(); let here = null, serial = 0;
-const plays = () => { try { return localStorage.getItem('nemo.progress') || ''; } catch { return ''; } };
+const plays = store.stamp;
 function leave() {
   if (!here) return;
   const p = here.page; let el = document.activeElement; if (!view.contains(el)) el = here.touched?.isConnected ? here.touched : null;
@@ -563,6 +657,11 @@ function comeBack(k) {
   scrollTo(0, k.y); view.querySelector('.hero')?.wake?.();
   if (el?.isConnected) { el.focus({ preventScroll: true }); if (tv && k.rows) nav.on.focus(el); }
 }
+function drawSide() {
+  const p = store.profile(), many = store.profiles().length > 1;
+  document.getElementById('side').replaceChildren(h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
+    h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
+}
 function route() {
   closePlayer(); closeMenu(false); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
   const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
@@ -572,16 +671,16 @@ function route() {
   const mine = turn = ++unique, saved = back ? kept.get(n) : null;
   const now = href => href === '#/' + p ? 'page' : null;
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
-    h('div', { class: 'tabs' }, tabs.map(([href, t, c, i]) => h('a', { href, class: c, 'aria-label': i ? t : null, 'aria-current': now(href) }, i ? icon(i) : t))));
-  document.getElementById('side').replaceChildren(h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': now('#/ajustes') }, icon('gear')));
+    h('div', { class: 'tabs' }, tabs.filter(([href]) => !store.kid() || href !== '#/alldebrid').map(([href, t, c, i]) => h('a', { href, class: c, 'aria-label': i ? t : null, 'aria-current': now(href) }, i ? icon(i) : t))));
+  drawSide();
   if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[store.kid() && ['alldebrid', 'movil'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (backPlayer() || closeMenu() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || update.close(); });
+globalThis.__back = () => { if (backPlayer() || closeMenu() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 // En el PC lo hace la ventana; en el móvil, la escala de la página. En un navegador de escritorio ya está Ctrl +.
@@ -598,13 +697,14 @@ if (tv || (sizable && store.pref('width', 1440) !== 1440)) scale();
 // Safari ignora user-scalable=no: el pellizco se para aquí. El tamaño se elige en Ajustes.
 for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-theme();
 store.openVault().then(() => {
   nav.start();
-  addEventListener('hashchange', route);
+  addEventListener('hashchange', () => { if (here || !choosing) route(); });
   // Pulsar el apartado en el que ya estás no cambia de pantalla: conserva su sitio en el historial y sube arriba.
   addEventListener('popstate', () => { if (here && !history.state && location.hash === here.hash) { history.replaceState({ n: here.n }, ''); if (!tv) scrollTo({ top: 0, behavior: 'smooth' }); } });
-  route();
+  // Con varios perfiles se pregunta al abrir la app, pero no al recargar.
+  let now = null; try { now = JSON.parse(sessionStorage.getItem('nemo.now')); } catch { /* da igual */ }
+  if (store.profiles().length < 2) enterAs(store.profiles()[0].id); else if (store.profiles().some(p => p.id === now)) enterAs(now); else who(false);
   window.__nemoReady = true;
   update.start();
 });

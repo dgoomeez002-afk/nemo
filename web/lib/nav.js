@@ -2,7 +2,7 @@
 import { native } from './http.js';
 const SEL = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input,select';
 const DIR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-const all = () => [...(document.querySelector('.overlay') || document).querySelectorAll(SEL)].filter(e => e.getClientRects().length);
+const all = () => [...([...document.querySelectorAll('.overlay')].pop() || document).querySelectorAll(SEL)].filter(e => e.getClientRects().length);
 
 // on.focus(el) puede encargarse del desplazamiento; on.edge(tecla, el) actúa cuando no hay nada más allá.
 export const on = {};

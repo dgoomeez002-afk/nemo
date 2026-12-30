@@ -59,3 +59,11 @@ test('capítulos de un MKV', async () => {
   const file = cat(el(0x1A45DFA3, new Uint8Array(20)), el(0x18538067, cat(seek(seek(0).length + gap.length), gap, el(0x1043A770, el(0x45B9, cat(atom(0, 'Uno'), atom(4000, 'Dos')))))));
   assert.deepEqual(await chapters(from(file)), [{ t: 0, name: 'Uno' }, { t: 4000, name: 'Dos' }]);
 });
+const { ageOf } = await import('../web/lib/tmdb.js');
+test('edad de un título para el perfil infantil', () => {
+  const film = (...l) => l.map(([c, ...s]) => ({ iso_3166_1: c, release_dates: s.map(certification => ({ certification })) }));
+  assert.equal(ageOf(film(['US', 'G'], ['ES', 'A'])), 0); assert.equal(ageOf(film(['US', 'PG'], ['ES', '', '12'])), 12); // manda la más alta
+  assert.equal(ageOf(film(['US', '', 'PG-13'])), 12); assert.equal(ageOf(film(['US', 'R'])), 17); assert.equal(ageOf(film(['ES', '7i'])), 7);
+  assert.equal(ageOf(film(['US', 'NR'], ['FR', 'U'])), null); assert.equal(ageOf([]), null); assert.equal(ageOf(undefined), null);
+  assert.equal(ageOf([{ iso_3166_1: 'US', rating: 'TV-Y7' }]), 7); assert.equal(ageOf([{ iso_3166_1: 'US', rating: 'TV-MA' }, { iso_3166_1: 'ES', rating: '7' }]), 18);
+});
