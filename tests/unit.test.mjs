@@ -40,3 +40,22 @@ test('colores propios legibles', () => {
 });
 const { lines } = await import('../web/lib/update.js');
 test('novedades', () => assert.deepEqual(lines('Novedades\n- **Uno**\n\n---\n\nAndroid'), [[false, 'Novedades'], [true, 'Uno']]));
+const { cues } = await import('../web/lib/subs.js');
+test('subtítulos externos', () => assert.deepEqual(cues('1\n00:00:01,500 --> 00:00:03,000\n<i>Hola</i>\n{\\an8}capitán\n\n2\n01:00:00,000 --> 01:00:01,000\nFin'), [{ a: 1.5, b: 3, s: 'Hola\ncapitán' }, { a: 3600, b: 3601, s: 'Fin' }]));
+const { track } = await import('../web/lib/engine.js');
+test('nombres de pistas', () => {
+  const t = track({ lang: 'spa', label: 'Castellano', mime: 'audio/eac3-joc', ch: 6 }, 0);
+  assert.equal(t.name, 'Español'); assert.equal(t.detail, 'Castellano · Dolby Digital+ Atmos · 5.1'); assert.equal(track({ lang: 'und' }, 2).name, 'Pista 3');
+});
+const { chapters } = await import('../web/lib/chapters.js');
+test('capítulos de un MKV', async () => {
+  const { readFileSync } = await import('node:fs'), real = new Uint8Array(readFileSync(new URL('capitulos.mkv', import.meta.url))), from = f => async (a, l) => f.subarray(a, a + l);
+  assert.deepEqual(await chapters(from(real)), [{ t: 0, name: 'Capítulo 1' }, { t: 12, name: 'El puerto' }, { t: 25, name: 'Capítulo 3' }]);
+  assert.deepEqual(await chapters(async () => new Uint8Array(100)), []);
+  // Capítulos al final del archivo: se llega por el índice.
+  const cat = (...a) => Uint8Array.from(a.flatMap(x => [...x])), num = (v, n) => Uint8Array.from({ length: n }, (_, i) => Math.floor(v / 256 ** (n - 1 - i)) % 256);
+  const el = (id, d) => cat(num(id, Math.ceil(id.toString(16).length / 2)), [0x10 | d.length >> 24], num(d.length, 3), d), atom = (t, n) => el(0xB6, cat(el(0x91, num(t * 1e9, 8)), el(0x80, el(0x85, new TextEncoder().encode(n)))));
+  const seek = p => el(0x114D9B74, el(0x4DBB, cat(el(0x53AB, num(0x1043A770, 4)), el(0x53AC, num(p, 8))))), gap = el(0xEC, new Uint8Array(400000));
+  const file = cat(el(0x1A45DFA3, new Uint8Array(20)), el(0x18538067, cat(seek(seek(0).length + gap.length), gap, el(0x1043A770, el(0x45B9, cat(atom(0, 'Uno'), atom(4000, 'Dos')))))));
+  assert.deepEqual(await chapters(from(file)), [{ t: 0, name: 'Uno' }, { t: 4000, name: 'Dos' }]);
+});

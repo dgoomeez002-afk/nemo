@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
@@ -14,6 +16,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import androidx.media3.ui.PlayerView;
 import androidx.webkit.WebViewAssetLoader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -27,7 +31,9 @@ import org.json.JSONObject;
 /** Muestra la interfaz web incluida en la app y le presta red, teclado y reproductor nativos. */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final int PLAYER = 1, MAX_BODY = 16 * 1024 * 1024;
+    private static final int BACK = 0xFF08191F, MAX_BODY = 16 * 1024 * 1024;
+    private final ExecutorService frames = Executors.newSingleThreadExecutor();
+    private NativePlayer video;
     private final ExecutorService pool = Executors.newFixedThreadPool(8);
     private WebView web;
     private SetupServer setup;
@@ -37,7 +43,11 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF08191F);
+        web.setBackgroundColor(BACK);
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
+        // El vídeo va debajo y la interfaz encima, transparente mientras se reproduce.
+        PlayerView screen = new PlayerView(this);
+        video = new NativePlayer(this, screen, state -> js("window.__player && __player(" + state + ")"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -62,7 +72,11 @@ public class MainActivity extends Activity {
         });
         updater = new Updater(this, (percent, error) -> js("__update(" + percent + "," + (error == null ? "null" : JSONObject.quote(error)) + ")"));
         web.addJavascriptInterface(new Bridge(), "NemoNative");
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(screen);
+        root.addView(web);
+        setContentView(root);
         web.loadUrl("https://" + HOST + "/index.html");
         web.requestFocus();
     }
@@ -74,6 +88,9 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER)
             return super.dispatchKeyEvent(new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), KeyEvent.KEYCODE_ENTER, e.getRepeatCount()));
+        String media = !video.active() ? null : e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ? "toggle" : e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PLAY ? "play"
+            : e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PAUSE || e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_STOP ? "pause" : e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ? "next" : e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_REWIND ? "prev" : null;
+        if (media != null) { if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.__media && __media('" + media + "')"); return true; }
         return super.dispatchKeyEvent(e);
     }
 
@@ -81,20 +98,15 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("!!(window.__back && __back())", handled -> { if (!"true".equals(handled)) finish(); });
     }
 
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != PLAYER) return;
-        double pos = data == null ? 0 : data.getLongExtra("pos", 0) / 1000.0, dur = data == null ? 0 : data.getLongExtra("dur", 0) / 1000.0;
-        String error = data == null ? null : data.getStringExtra("error");
-        js("__playerClosed(" + pos + "," + dur + "," + (error == null ? "null" : JSONObject.quote(error)) + ")");
-        web.requestFocus();
-    }
+    @Override protected void onStop() { super.onStop(); video.pause(); }
 
     private synchronized void closeSetup() { if (setup != null) setup.stop(); setup = null; }
 
     @Override protected void onDestroy() {
         closeSetup();
         updater.close();
+        video.release();
+        frames.shutdownNow();
         pool.shutdownNow();
         web.destroy();
         web = null;
@@ -102,8 +114,6 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
-        /** Último punto que guardó el reproductor, por si la app se cerró a mitad. */
-        @JavascriptInterface public String lastPosition() { return getSharedPreferences("player", MODE_PRIVATE).getString("last", "{}"); }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void update(String tag) { pool.execute(() -> updater.run(tag)); }
         /** Abre la página para el móvil y devuelve su dirección, o "" si no hay red local. */
@@ -126,8 +136,39 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void keyboard() {
             runOnUiThread(() -> ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(web, 0));
         }
-        @JavascriptInterface public void play(String json) {
-            runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, PlayerActivity.class).putExtra("media", json), PLAYER));
+        @JavascriptInterface public void load(String json) {
+            runOnUiThread(() -> { web.setBackgroundColor(Color.TRANSPARENT); video.load(json); });
+        }
+        @JavascriptInterface public void player(String name, double a, double b) {
+            runOnUiThread(() -> { if (name.equals("stop")) web.setBackgroundColor(BACK); video.command(name, a, b); });
+        }
+        /** Un trozo de un archivo en base64, para leer los capítulos sin descargarlo entero. */
+        @JavascriptInterface public void bytes(int id, String url, double start, double length, String headers) {
+            pool.execute(() -> {
+                int status = 0;
+                String text = "";
+                try {
+                    int max = (int) Math.min(length, 1 << 20);
+                    JSONObject h = new JSONObject(headers).put("Range", "bytes=" + (long) start + "-" + ((long) start + max - 1));
+                    HttpURLConnection c = connect("GET", new URL(url), h, "");
+                    if (c.getResponseCode() == 206 || (c.getResponseCode() == 200 && start == 0)) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] b = new byte[16384];
+                        try (InputStream in = c.getInputStream()) { for (int n; out.size() < max && (n = in.read(b, 0, Math.min(b.length, max - out.size()))) > 0; ) out.write(b, 0, n); }
+                        text = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                        status = 206;
+                    }
+                    c.disconnect();
+                } catch (Exception e) { status = 0; }
+                js("__http(" + id + "," + status + "," + JSONObject.quote(text) + ")");
+            });
+        }
+        @JavascriptInterface public void frame(int id, String url, double second, String headers) {
+            frames.execute(() -> {
+                String text = "";
+                try { text = video.frame(url, second, headers); } catch (Exception | OutOfMemoryError e) { text = ""; }
+                js("__http(" + id + "," + (text.isEmpty() ? 0 : 200) + "," + JSONObject.quote(text) + ")");
+            });
         }
         @JavascriptInterface public void http(int id, String method, String url, String headers, String body) {
             pool.execute(() -> {

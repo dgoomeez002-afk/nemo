@@ -20,6 +20,15 @@ ipcMain.handle('http', async (e, { method, url, headers, body }) => {
     return { status: r.status, text: await r.text() };
   } catch { return { status: 0, text: '' }; }
 });
+ipcMain.handle('bytes', async (e, { url, start, length, headers }) => {
+  mine(e); if (!isWeb(url) || !(start >= 0) || !(length > 0 && length <= 1 << 20)) return { status: 0, text: '' };
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+  try {
+    const r = await net.fetch(url, { headers: { ...JSON.parse(headers), Range: `bytes=${start}-${start + length - 1}` }, credentials: 'omit', signal: stop.signal });
+    if (r.status !== 206) { stop.abort(); return { status: 0, text: '' }; }
+    return { status: 206, text: Buffer.from(await r.arrayBuffer()).toString('base64') };
+  } catch { return { status: 0, text: '' }; } finally { clearTimeout(t); }
+});
 // Abre el vídeo en el programa que Windows tenga para listas .m3u (por ejemplo, VLC).
 ipcMain.handle('open', async (e, { url, title }) => {
   mine(e); if (!isWeb(url)) return 'Enlace no válido';

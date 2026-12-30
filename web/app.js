@@ -4,7 +4,7 @@ import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
 import * as ext from './lib/addons.js';
-import { play, closePlayer, recover } from './lib/player.js';
+import { play, closePlayer, backPlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
 import { segments } from './lib/skip.js';
 import { quality } from './lib/quality.js';
@@ -12,7 +12,7 @@ import { visible, remember, opens } from './lib/available.js';
 import { palette, hsl, hex } from './lib/color.js';
 import * as update from './lib/update.js';
 
-const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.play;
+const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.load;
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
@@ -239,7 +239,7 @@ async function detail(mine, type, id, vid) {
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), h('div', { class: 'duo' },
     h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body, more), tv ? null : similar));
   if (tv) menu.firstChild.focus({ preventScroll: true });
-  if (!m.seasons) return sources(mine, body, saved, m.streamId, '');
+  if (!m.seasons) return sources(mine, body, saved, m.streamId, '', { logo: m.logo, overview: m.overview });
 
   if (vid) {
     // La temporada suele ir en el id (tt123:1:2); si no, se recorren todas.
@@ -248,7 +248,7 @@ async function detail(mine, type, id, vid) {
     if (mine !== turn) return;
     const label = ep ? `T${ep.season} E${ep.episode} · ${ep.title || ''}` : 'Episodio';
     body.append(h('h2', {}, label), ep?.overview ? h('p', {}, ep.overview) : '');
-    return sources(mine, body, saved, vid, label);
+    return sources(mine, body, saved, vid, label, { logo: m.logo, overview: ep?.overview || m.overview });
   }
   const eps = h('div', { class: 'eps' }), chips = m.seasons.map(s => h('button', { onclick: () => season(s.n) }, s.name));
   let pick = 0;
@@ -268,7 +268,7 @@ async function detail(mine, type, id, vid) {
   season((m.seasons.find(x => x.n === latest) || m.seasons[0]).n);
 }
 
-function sources(mine, body, t, vid, sub) {
+function sources(mine, body, t, vid, sub, extra) {
   const from = ext.streamAddons(t.type, vid), out = h('div', { class: 'opts' }), filters = h('div', { class: 'chips' }), state = busy('Buscando fuentes…');
   body.append(h('h2', {}, 'Elige calidad'));
   if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
@@ -287,12 +287,12 @@ function sources(mine, body, t, vid, sub) {
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
     for (const s of ss) opens(s) ? all.push({ q: quality(s), s }) : closed++;
-    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs);
+    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
   }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
 }
-function option(s, q, addon, t, vid, sub, subs) {
+function option(s, q, addon, t, vid, sub, subs, extra) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
   const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
     h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && !tv && s.behaviorHints?.notWebReady && 'puede necesitar VLC aquí'].filter(Boolean).join(' · ')))];
@@ -300,7 +300,7 @@ function option(s, q, addon, t, vid, sub, subs) {
   return h('button', { class: 'opt src', onclick: async () => {
     const mine = turn, [more, skips] = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, [[], []]))]);
     if (mine !== turn || document.querySelector('.player')) return;
-    play({ url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
+    play({ ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
       headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...more] });
   } }, kids);
 }
@@ -524,8 +524,8 @@ function route() {
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (closePlayer() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer() || update.close(); });
+globalThis.__back = () => { if (backPlayer() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
@@ -540,7 +540,6 @@ store.openVault().then(() => {
   addEventListener('hashchange', route);
   // Pulsar el apartado en el que ya estás no cambia de pantalla: conserva su sitio en el historial y sube arriba.
   addEventListener('popstate', () => { if (here && !history.state && location.hash === here.hash) { history.replaceState({ n: here.n }, ''); if (!tv) scrollTo({ top: 0, behavior: 'smooth' }); } });
-  recover();
   route();
   window.__nemoReady = true;
   update.start();

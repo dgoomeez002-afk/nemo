@@ -1,10 +1,7 @@
 <resources>
     <style name="Nemo" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#FF08191F</item>
-        <item name="android:colorAccent">#FFEAB558</item>
-    </style>
-    <style name="Nemo.Player">
-        <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowFullscreen">true</item>
+        <item name="android:colorAccent">#FFEAB558</item>
     </style>
 </resources>
