@@ -79,3 +79,11 @@ test('copia de perfiles', async () => {
   assert.ok(tele('http://192.168.1.40:41234/abcd2345efgh')); assert.ok(tele('http://10.0.0.5:4/abcd2345efgh')); assert.ok(tele('http://172.20.0.5:4/abcd2345efgh'));
   for (const u of ['https://malo.test/abcd2345efgh', 'http://192.168.1.40.malo.test:80/abcd2345efgh', 'http://8.8.8.8:80/abcd2345efgh', 'http://172.40.0.1:4/abcd2345efgh', 'javascript:1']) assert.equal(tele(u), null);
 });
+const { fit, tracks } = await import('../web/lib/probe.js');
+test('qué fuentes puede abrir cada aparato', () => {
+  const f = (t, w) => fit({ url: 'https://x.test/v', description: t }, { tv: false, apple: false, hevc: true, ...w }), i = { apple: true };
+  assert.equal(f('Peli 1080p WEB-DL AAC x264.mkv'), 0); assert.equal(f('Peli.1080p.DDP5.1.H.264.mkv'), 1); assert.equal(f('Peli AC3 5.1'), 1); assert.equal(f('Peli DTS-HD MA'), 1); assert.equal(f('Peli x265', { hevc: false }), 2);
+  assert.equal(f('Peli.DDP5.1.mkv', i), 2); assert.equal(f('Peli.DDP5.1.mp4', i), 0); assert.equal(f('Peli.TrueHD.mp4', i), 1); assert.equal(f('Copia 1080p', i), 0); assert.equal(f('Peli TrueHD mkv', { tv: true }), 0);
+  assert.equal(fit({ url: 'https://x.test/a/Peli%201080p.mkv' }, { apple: true, hevc: true }), 2);
+});
+test('pistas de un MKV', async () => { const l = tracks(new Uint8Array((await import('node:fs')).readFileSync(new URL('./capitulos.mkv', import.meta.url)))); assert.ok(l.length && l.every(t => /^[AV]_/.test(t.codec))); assert.equal(tracks(new Uint8Array(20)), null); });

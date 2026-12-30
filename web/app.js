@@ -12,6 +12,7 @@ import { quality } from './lib/quality.js';
 import { visible, remember, opens } from './lib/available.js';
 import { palette, hsl, hex } from './lib/color.js';
 import * as update from './lib/update.js';
+import { fit } from './lib/probe.js';
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.load;
@@ -412,10 +413,10 @@ function sources(mine, body, t, vid, sub, extra, show) {
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
-    for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s }) : closed++;
+    for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s, fit: fit(s) }) : closed++;
     for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
-    all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
+    all.sort((x, y) => x.fit - y.fit || x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
   }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
 }
 // Lo que necesita el reproductor. show: la ficha de la serie, para saber cuál es el siguiente episodio.
@@ -432,11 +433,11 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
   let ep = eps[i + 1]; if (!ep && order[at + 1]) ep = (await show.loadSeason(order[at + 1].n))[0];
   if (!ep || (ep.released && ep.released > today)) return null;
   const found = [], wait = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(ok => setTimeout(ok, ms, other))]);
-  await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name }); })), 12000);
+  await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name, fit: fit(x) }); })), 12000);
   // La fuente más parecida a la de ahora: mismo grupo, calidad, idioma y addon; después, tamaño parecido.
   const has = (x, k) => x.tags.includes(k), group = s.behaviorHints?.bingeGroup;
   const points = x => (group && x.s.behaviorHints?.bingeGroup === group ? 20 : 0) + (x.q.res === q.res ? 8 : 0) + ['Castellano', 'Latino', 'VOSE'].reduce((n, k) => n + (has(x.q, k) === has(q, k) ? 3 : 0), 0)
-    + (x.addon === addon ? 3 : 0) + (!!x.s.behaviorHints?.notWebReady === !!s.behaviorHints?.notWebReady ? 2 : 0) + (has(x.q, 'Dolby Vision') === has(q, 'Dolby Vision') ? 1 : 0);
+    + (x.addon === addon ? 3 : 0) + (x.fit > fit(s) ? -10 : 0) + (has(x.q, 'Dolby Vision') === has(q, 'Dolby Vision') ? 1 : 0);
   const best = found.map(x => ({ ...x, n: points(x), far: Math.abs(x.q.bytes - q.bytes) })).sort((a, b) => b.n - a.n || a.far - b.far)[0]; if (!best) return null;
   const [subs, skips] = await Promise.all([wait(ext.subtitles(t.type, ep.id), 4000, []), wait(segments(ep.id), 4000, [])]);
   return mediaOf({ ...best, t, vid: ep.id, sub: `T${ep.season} E${ep.episode} · ${ep.title || ''}`, subs, skips, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
@@ -444,7 +445,7 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
   const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
-    h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && !tv && s.behaviorHints?.notWebReady && 'puede necesitar VLC aquí'].filter(Boolean).join(' · ')))];
+    h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && ['', 'puede salir sin sonido aquí', 'puede no abrirse aquí'][fit(s)]].filter(Boolean).join(' · ')))];
   if (!direct) return h('a', { class: 'opt src', href: page, target: '_blank', rel: 'noopener noreferrer' }, kids);
   return h('button', { class: 'opt src', onclick: async () => {
     const mine = turn, [more, skips] = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, [[], []]))]);

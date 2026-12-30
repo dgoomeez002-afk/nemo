@@ -1,7 +1,7 @@
-## Cinco cosas nuevas
+## iPhone y PC: menos vídeos mudos
 
-- **Siguiente episodio automático.** Al final del capítulo sale un aviso y empieza el siguiente con la calidad y el idioma más parecidos. OK lo adelanta y Atrás lo quita. Se apaga en Ajustes › Personalización.
-- **Recuerda el audio y los subtítulos** que eliges en cada serie, por perfil.
-- **Episodios nuevos**: una fila en Inicio con los estrenos del último mes de las series que sigues.
-- **Límite de tiempo** al día en los perfiles infantiles. Para dar más tiempo hace falta un PIN.
-- **Copiar los perfiles** entre aparatos: con el código QR entre la tele y el móvil, o con un archivo en el PC. No incluye claves ni addons.
+- Las fuentes que este aparato puede abrir salen primero, y se avisa de las que pueden salir sin sonido o no abrirse.
+- Si un vídeo sale sin sonido porque su audio no es compatible, Nemo lo dice.
+- **Probar compatibilidad**: comprueba si un vídeo se podría ver sin otro reproductor. Está en el panel del vídeo y en el aviso de error.
+
+En la tele no cambia nada.

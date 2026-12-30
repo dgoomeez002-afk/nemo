@@ -4,6 +4,7 @@ import { native, http, bytes, frame } from './http.js';
 import { cues, pick } from './subs.js';
 import { chapters } from './chapters.js';
 import { androidEngine, webEngine, language } from './engine.js';
+import { probe } from './probe.js';
 import * as store from './store.js';
 
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = !!native?.load;
@@ -192,6 +193,7 @@ export function play(media) {
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
       tv || store.kid() ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
+      tv || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si se podría ver aquí sin otro reproductor', false, check),
       !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
   function panel() {
@@ -262,12 +264,22 @@ export function play(media) {
     h('a', { href: u, download: 'nemo.m3u' }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
   }
   function copy() { navigator.clipboard.writeText(url).then(() => toast('Enlace copiado.'), () => toast('No se ha podido copiar.')); }
+  // Prueba para saber si este vídeo se podría ver aquí sin otro reproductor.
+  async function check() {
+    engine.pause(); mode = ''; sheet.replaceChildren(); paint();
+    problem.replaceChildren(h('h2', {}, 'Probando este vídeo…'), h('p', {}, 'Tarda unos segundos.')); problem.hidden = false;
+    const r = await probe(url, media.headers).catch(() => ({ lines: [[false, 'La prueba no ha podido terminar.']], good: false })); if (closed) return;
+    const text = [r.good ? 'Resultado: SÍ se podría' : 'Resultado: NO se podría', ...r.lines.map(([ok, t]) => (ok ? '✓ ' : '✗ ') + t)].join('\n');
+    problem.replaceChildren(h('h2', {}, r.good ? 'Se podría ver aquí sin VLC' : 'Este no se podría convertir aquí'), h('ul', { class: 'probe' }, r.lines.map(([ok, t]) => h('li', { class: ok ? 'yes' : 'no' }, t))),
+      h('div', { class: 'actions' }, navigator.clipboard ? h('button', { class: 'main', onclick: () => navigator.clipboard.writeText(text).then(() => toast('Resultado copiado.'), () => toast('No se ha podido copiar.')) }, 'Copiar resultado') : null, h('button', { onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), h('button', { onclick: () => close() }, 'Cerrar')));
+    problem.querySelector('button').focus();
+  }
   function fail() {
     if (!problem.hidden) return;
     if (tv) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, 'Este navegador no puede con el vídeo'), h('p', {}, 'Suele pasar con archivos MKV o audio DTS y Dolby. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en VLC, que sí los admite.')),
-      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
+      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, store.kid() ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
     problem.hidden = false; problem.querySelector('button').focus();
   }
   function close(moving) {
@@ -277,7 +289,9 @@ export function play(media) {
     document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
   }
   box.close = close; box.back = goBack;
-  const tick = setInterval(() => { clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
+  // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
+  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido: el audio de este vídeo no es compatible aquí. Prueba otra fuente' + (store.kid() ? '.' : ' u otro reproductor.')); };
+  const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); } }, () => {});
 }

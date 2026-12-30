@@ -1,13 +1,13 @@
 // Lee los capítulos de un MKV pidiendo solo dos trozos pequeños del archivo.
 const ID = { SEG: 0x18538067, SEEKHEAD: 0x114D9B74, SEEKID: 0x53AB, SEEKPOS: 0x53AC, CHAPTERS: 0x1043A770, EDITION: 0x45B9, ATOM: 0xB6, START: 0x91, HIDDEN: 0x98, DISPLAY: 0x80, STRING: 0x85 };
-function vint(b, p, keep) {
+export function vint(b, p, keep) {
   const f = b[p]; if (!f) return null;
   const n = Math.clz32(f) - 23; if (p + n > b.length) return null;
   const mask = 0xff >> n; let v = keep ? f : f & mask, ones = (f & mask) === mask;
   for (let i = 1; i < n; i++) { v = v * 256 + b[p + i]; if (b[p + i] !== 255) ones = false; }
   return { v, n, unknown: ones && !keep };
 }
-function* kids(b, p, end) {
+export function* kids(b, p, end) {
   while (p < end) {
     const id = vint(b, p, true); if (!id) return;
     const len = vint(b, p + id.n); if (!len) return;
@@ -15,7 +15,7 @@ function* kids(b, p, end) {
     yield { id: id.v, at, end: Math.min(stop, b.length), whole: stop <= b.length, start: p }; p = stop;
   }
 }
-const uint = (b, e) => { let v = 0; for (let i = e.at; i < e.end; i++) v = v * 256 + b[i]; return v; };
+export const uint = (b, e) => { let v = 0; for (let i = e.at; i < e.end; i++) v = v * 256 + b[i]; return v; };
 function parse(b, el) {
   const edition = [...kids(b, el.at, el.end)].find(e => e.id === ID.EDITION), out = [];
   for (const a of edition ? kids(b, edition.at, edition.end) : []) {
