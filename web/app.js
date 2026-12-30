@@ -67,9 +67,10 @@ function openMenu(from, title, text, actions) {
   popup = { box, from }; document.body.append(box); box.querySelector('button').focus();
 }
 function onHold(el, fn) {
-  let timer, done = false, x = 0, y = 0;
+  let timer, since = 0, done = false, x = 0, y = 0;
   const stop = () => { clearTimeout(timer); timer = 0; }, fire = () => { stop(); if (done) return; done = true; fn(); };
-  el.addEventListener('keydown', e => { if (e.key !== 'Enter') return stop(); e.preventDefault(); if (e.repeat) { if (timer) fire(); return; } done = false; stop(); timer = setTimeout(fire, 550); });
+  el.addEventListener('keydown', e => { if (e.key !== 'Enter') return stop(); e.preventDefault(); // Algunas teles repiten la tecla sin marcarla como repetida.
+    if (e.repeat || (timer && Date.now() - since > 250)) { if (timer) fire(); return; } done = false; stop(); since = Date.now(); timer = setTimeout(fire, 550); });
   el.addEventListener('keyup', e => { if (e.key === 'Enter' && timer) { stop(); el.click(); } });
   el.addEventListener('blur', stop);
   el.addEventListener('pointerdown', e => { done = false; if (e.pointerType === 'mouse') return; x = e.clientX; y = e.clientY; stop(); timer = setTimeout(fire, 550); });

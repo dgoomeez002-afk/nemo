@@ -41,9 +41,9 @@ await key('KEYCODE_BACK'); await wait(1500);
 for (let i = 0; i < 2 && await js("!!document.querySelector('.player')"); i++) { await key('KEYCODE_BACK'); await wait(1500); }
 ok('Atrás cierra', !(await js("!!document.querySelector('.player')"))); shot('6-vuelta');
 await js('location.reload();0'); await wait(5000); await until('Seguir viendo', () => js("!!document.querySelector('.resume')"));
-await js("document.querySelector('.resume .card').focus();0"); await wait(800);
+await js("window.KE=[];for(const n of ['keydown','keyup','click'])addEventListener(n,e=>KE.push([n,e.key,e.repeat,Math.round(e.timeStamp),document.activeElement.className]),true);document.querySelector('.resume .card').focus();0"); await wait(800);
 adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); shot('7-mantener');
-ok('mantener OK abre el menú: ' + await text('.pop'), await js("!!document.querySelector('.pop')"));
+console.log('teclas', await js('JSON.stringify(KE)')); ok('mantener OK abre el menú: ' + await text('.pop'), await js("!!document.querySelector('.pop')"));
 await key('KEYCODE_BACK'); await wait(500); ok('Atrás cierra el menú', await js("!document.querySelector('.pop')&&!!document.querySelector('.resume')"));
 adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); await key('KEYCODE_DPAD_CENTER'); await wait(800);
 ok('quita de Inicio', await js("!document.querySelector('.resume')"));
