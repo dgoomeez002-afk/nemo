@@ -408,6 +408,7 @@ function colorPicker() {
   return h('div', { class: 'picker' }, presets, h('h3', {}, 'Paleta'), grid, h('h3', {}, 'Ajuste exacto'), h('div', { class: 'fine-tune' }, h('label', {}, 'Tono', tone), h('label', {}, 'Intensidad', force), h('label', {}, 'Claridad', light)), exact ? h('label', { class: 'exact' }, exact, 'Abrir el selector de color') : null, code);
 }
 
+const TMDB_KEY = 'https://www.themoviedb.org/settings/api';
 function settings(mine, part) {
   const again = () => mine === turn && settings(mine, part);
   const adBox = h('div', { class: 'box' });
@@ -436,7 +437,9 @@ function settings(mine, part) {
   };
   const tm = store.secret('tmdb')
     ? [h('p', {}, 'Conectado.'), h('button', { onclick: async () => { await store.setSecret('tmdb', ''); again(); } }, 'Quitar clave')]
-    : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: se pide en themoviedb.org, en Ajustes, API.'),
+    : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: entra con tu cuenta de TMDB, cópiala y pégala aquí.'),
+      tv ? h('div', { class: 'mini' }, qr(TMDB_KEY), h('p', {}, 'Escanéalo para abrir tu clave en el móvil: themoviedb.org/settings/api'))
+        : h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'),
       form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
   const addonList = h('div', { class: 'addons' });
   const drawAddons = () => addonList.replaceChildren(...ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
