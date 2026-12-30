@@ -444,8 +444,8 @@ function settings(mine, part) {
   drawAddons();
   const remote = native?.setupStart ? pair(mine, () => { drawAddons(); adForm(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr('https://pelis-addon.com/configure'), h('p', {}, 'Escanéalo con el móvil…')) : null;  const panels = {
-    personalizacion: ['Personalización', () => [h('section', {}, h('h2', {}, 'Color'), colorPicker()), tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
-      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null]],
+    personalizacion: ['Personalización', () => [tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
+      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null, h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
     addons: ['Addons', () => h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'), mobile, addonList)],
     conectores: ['Conectores', () => [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar las dos cuentas desde el móvil.')) : null,
