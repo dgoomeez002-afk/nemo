@@ -48,6 +48,6 @@ export function start() {
   if (!native?.update) return;
   // En el PC el progreso llega como mensaje de la propia ventana.
   addEventListener('message', e => { if (e.source === window && Array.isArray(e.data?.nemoUpdate)) globalThis.__update?.(...e.data.nemoUpdate); });
-  const quiet = () => check().catch(() => {});
+  const quiet = () => document.querySelector('.player,.who') ? setTimeout(quiet, 60000) : check().catch(() => {}); // nunca encima de un vídeo
   setTimeout(quiet, 3000); setInterval(quiet, 6 * 3600e3);
 }
