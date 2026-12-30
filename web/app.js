@@ -325,6 +325,13 @@ function phone(mine) {
   draw();
 }
 
+const THEMES = [['', 'Océano'], ['azul', 'Azul'], ['rojo', 'Rojo'], ['morado', 'Morado'], ['verde', 'Verde'], ['rosa', 'Rosa'], ['negro', 'Negro']];
+function theme() {
+  const root = document.documentElement, id = store.pref('theme', '');
+  id ? root.dataset.theme = id : delete root.dataset.theme;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--glow').trim();
+}
+
 function settings(mine) {
   const again = () => mine === turn && settings(mine);
   const adBox = h('div', { class: 'box' });
@@ -356,7 +363,10 @@ function settings(mine) {
       form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
   const news = h('section', {}, h('h2', {}, 'Versión'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
     native?.version ? h('button', { onclick: async e => { e.target.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } e.target.disabled = false; } }, 'Buscar actualizaciones') : null);
+  const colors = h('div', { class: 'swatches' }, THEMES.map(([id, name]) => h('button', { 'aria-pressed': store.pref('theme', '') === id ? 'true' : 'false',
+    onclick: e => { store.setPref('theme', id); theme(); [...colors.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, h('i', { 'data-theme': id || 'oceano' }), name)));
   view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'settings' },
+    h('section', {}, h('h2', {}, 'Color'), colors),
     native?.setupStart ? h('section', {}, h('h2', {}, 'Desde el móvil'), h('p', {}, 'Escanea un código QR y pega ahí tus addons y claves, sin escribir con el mando.'), link('#/movil', 'Mostrar código QR', 'main')) : null,
     h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
@@ -386,6 +396,7 @@ globalThis.__back = () => { if (closePlayer() || update.close()) return true; if
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer() || update.close(); });
 
 if (tv) document.documentElement.classList.add('tv');
+theme();
 store.openVault().then(() => {
   nav.start();
   addEventListener('hashchange', route);
