@@ -36,7 +36,26 @@ function card(t, tall) {
   const a = h('a', { class: tall ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, image(tall ? t.poster : t.thumb || t.background || t.poster), tall ? null : h('b', {}, t.title)));
   a.item = t; return a;
 }
-const shelf = (name, kids) => h('section', { class: 'shelf' }, h('h2', {}, name), h('div', { class: 'row' }, kids));
+// Con ratón, cada fila lleva una flecha a cada lado; también se puede arrastrar. Las teclas no pasan por ellas.
+function arrows(row) {
+  if (tv) return [];
+  const go = d => e => { e.stopPropagation(); row().scrollBy({ left: d * row().clientWidth * .85, behavior: 'smooth' }); };
+  return [h('button', { class: 'slide prev', tabindex: '-1', 'aria-hidden': 'true', onclick: go(-1) }, icon('prev')), h('button', { class: 'slide next', tabindex: '-1', 'aria-hidden': 'true', onclick: go(1) }, icon('next'))];
+}
+function ends(row) { const box = row.parentElement; if (!box) return; box.classList.toggle('more-prev', row.scrollLeft > 4); box.classList.toggle('more-next', row.scrollLeft < row.scrollWidth - row.clientWidth - 4); }
+if (!tv) {
+  const rowOf = e => e.target.closest?.('.shelf:not(.found),.slider')?.querySelector('.row,.cats');
+  document.addEventListener('pointerover', e => { const r = e.pointerType === 'mouse' && rowOf(e); if (r) ends(r); });
+  document.addEventListener('scroll', e => { if (e.target.matches?.('.row,.cats')) ends(e.target); }, true);
+  let drag = null, moved = false;
+  document.addEventListener('pointerdown', e => { moved = false; if (e.pointerType !== 'mouse' || e.button || e.target.closest('.slide,.drop')) return; const r = e.target.closest('.row,.cats'); if (r && !r.closest('.found') && r.scrollWidth > r.clientWidth) drag = { r, x: e.clientX, left: r.scrollLeft }; });
+  document.addEventListener('pointermove', e => { if (!drag) return; const d = e.clientX - drag.x; if (!moved && Math.abs(d) < 7) return; moved = true; drag.r.classList.add('dragging'); drag.r.scrollLeft = drag.left - d; });
+  const drop = () => { drag?.r.classList.remove('dragging'); drag = null; };
+  addEventListener('pointerup', drop); addEventListener('pointercancel', drop); addEventListener('blur', drop);
+  document.addEventListener('click', e => { if (moved) { moved = false; e.preventDefault(); e.stopPropagation(); } }, true); // soltar tras arrastrar no abre el título
+  document.addEventListener('dragstart', e => { if (e.target.closest?.('.row,.cats')) e.preventDefault(); });
+}
+const shelf = (name, kids) => { const row = h('div', { class: 'row' }, kids); return h('section', { class: 'shelf' }, h('h2', {}, name), arrows(() => row), row); };
 
 // Cada fila pide sus datos cuando está cerca de verse.
 const near = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { near.unobserve(e.target); e.target.load(); } }), { rootMargin: '1200px' });
@@ -289,7 +308,8 @@ function hero(load, mine, type) {
 nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(key)) return false; b.step(key === 'ArrowRight' ? 1 : -1); return true; };
 
 // ---------- pantallas ----------
-const cats = (type, list, extra = []) => h('nav', { class: 'cats', 'aria-label': 'Categorías' }, extra, list.map(([id, name]) => h('a', { href: `#/genero/${type}/${id}/${enc(name)}` }, name)));
+const cats = (type, list, extra = []) => { const row = catList(type, list, extra); return tv ? row : h('div', { class: 'slider' }, arrows(() => row), row); };
+const catList = (type, list, extra) => h('nav', { class: 'cats', 'aria-label': 'Categorías' }, extra, list.map(([id, name]) => h('a', { href: `#/genero/${type}/${id}/${enc(name)}` }, name)));
 function browse(mine, type) {
   const on = !!store.secret('tmdb'), want = id => type || shows(id), watching = type ? [] : unfinished(), kid = store.kid(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...(kid ? [] : ext.rows(type))];
   const rows = [...(on ? tmdb.rows(type, want('similar') ? store.lastSeen() : null).filter(([n]) => want('popular') || n.startsWith('Porque viste')) : []), ...(want('addons') && !kid ? ext.rows(type) : [])];
