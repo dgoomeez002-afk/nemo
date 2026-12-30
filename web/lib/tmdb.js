@@ -13,7 +13,7 @@ export async function api(path, params = {}, key = secret('tmdb')) {
 const score = n => n ? n.toFixed(1).replace('.', ',') : '';
 const item = (x, type) => ({ type: type || (x.media_type === 'tv' ? 'series' : x.media_type), id: 'tmdb:' + x.id, title: x.title || x.name, rating: score(x.vote_average),
   year: (x.release_date || x.first_air_date || '').slice(0, 4), poster: img(x.poster_path, 'w342'), background: img(x.backdrop_path, 'w1280'), thumb: img(x.backdrop_path, 'w500'), overview: x.overview });
-const list = (path, type, params) => api(path, params).then(d => d.results.filter(x => type || ['movie', 'tv'].includes(x.media_type)).map(x => item(x, type)));
+const list = (path, type, params) => api(path, params).then(d => (d.results || []).filter(x => type || ['movie', 'tv'].includes(x.media_type)).map(x => item(x, type)));
 
 export const GENRES = {
   movie: [[28, 'Acción'], [35, 'Comedia'], [18, 'Drama'], [878, 'Ciencia ficción'], [53, 'Suspense'], [27, 'Terror'], [16, 'Animación'], [99, 'Documental'], [10751, 'Familia']],
@@ -21,11 +21,12 @@ export const GENRES = {
 };
 export const genre = (type, id, page = 1) => list('/discover/' + (type === 'series' ? 'tv' : 'movie'), type, { with_genres: id, sort_by: 'popularity.desc', 'vote_count.gte': 80, page });
 export const trending = type => list(`/trending/${type === 'series' ? 'tv' : type === 'movie' ? 'movie' : 'all'}/week`, type);
+export const similar = t => list(`/${t.type === 'series' ? 'tv' : 'movie'}/${t.id.slice(5)}/recommendations`, t.type);
 export function rows(type, seen) {
   if (type) return [['Populares', () => list(type === 'series' ? '/tv/popular' : '/movie/popular', type)], ['Mejor valoradas', () => list(type === 'series' ? '/tv/top_rated' : '/movie/top_rated', type)],
     ...GENRES[type].map(([id, name]) => [name, () => genre(type, id)])];
   return [
-    seen && ['Porque viste ' + seen.title, () => list(`/${seen.type === 'series' ? 'tv' : 'movie'}/${seen.id.slice(5)}/recommendations`, seen.type)],
+    seen && ['Porque viste ' + seen.title, () => similar(seen)],
     ['Tendencias de la semana', () => trending()],
     ['Películas populares', () => list('/movie/popular', 'movie', { region: 'ES' })],
     ['Series populares', () => list('/tv/popular', 'series')],

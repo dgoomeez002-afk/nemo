@@ -27,24 +27,25 @@ const bar = p => p?.dur ? h('span', { class: 'prog' }, h('i', { style: `width:${
 const facts = m => h('p', { class: 'facts' }, [m.type === 'series' ? 'Serie' : m.type === 'movie' ? 'Película' : null, ...(m.genres || []), m.year, m.runtime].filter(Boolean).join('  ·  '), m.age ? h('span', { class: 'age' }, m.age) : null, m.rating ? h('span', { class: 'star' }, '★ ' + m.rating) : null);
 const logo = m => webUrl(m.logo) ? h('img', { class: 'logo', src: m.logo, alt: m.title, onerror: e => e.target.replaceWith(m.title) }) : m.title;
 
-function card(t) {
-  const a = h('a', { class: 'card', href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, image(t.thumb || t.background || t.poster), h('b', {}, t.title)));
+function card(t, tall) {
+  tall = tall === true && t.poster;
+  const a = h('a', { class: tall ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, image(tall ? t.poster : t.thumb || t.background || t.poster), tall ? null : h('b', {}, t.title)));
   a.item = t; return a;
 }
 const shelf = (name, kids) => h('section', { class: 'shelf' }, h('h2', {}, name), h('div', { class: 'row' }, kids));
 
 // Cada fila pide sus datos cuando está cerca de verse.
 const near = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { near.unobserve(e.target); e.target.load(); } }), { rootMargin: '1200px' });
-function lazyShelf(name, load, mine) {
+function lazyShelf(name, load, mine, tall) {
   const s = shelf(name, busy('Cargando…'));
   s.load = async () => {
     try {
       const items = await load(); if (mine !== turn) return;
-      if (!filtering()) return items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(card)) : s.remove();
+      if (!filtering()) return items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(t => card(t, tall))) : s.remove();
       const shown = [];
       await Promise.all(items.slice(0, 14).map(async (t, i) => {
         if (!await available(t, () => mine === turn) || mine !== turn) return;
-        const c = card(t), after = shown.find(x => x.i > i);
+        const c = card(t, tall), after = shown.find(x => x.i > i);
         if (!shown.length) s.lastChild.replaceChildren(c); else after ? after.c.before(c) : s.lastChild.append(c);
         shown.push({ i, c }); shown.sort((x, y) => x.i - y.i);
       }));
@@ -155,11 +156,20 @@ async function genrePage(mine, type, id, name) {
   await load();
 }
 
+// Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, tendencias y categorías.
+function ideas(mine, out) {
+  if (!store.secret('tmdb')) return out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
+  const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
+  out.append(...[seen && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
+    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean),
+    h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.GENRES.movie)));
+}
+
 function search(mine, q = '') {
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search' });
   const out = h('div', { class: 'stack' });
   view.replaceChildren(h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) go('#/buscar/' + enc(v)); } }, input, h('button', { class: 'main' }, 'Buscar')), out);
-  if (!q) { if (!tv) input.focus(); return; }
+  if (!q) { if (innerWidth > 900) input.focus({ preventScroll: true }); return ideas(mine, out); }
   const rows = [...(store.secret('tmdb') ? [['TMDB', () => tmdb.search(q)]] : []), ...ext.searchRows(q)];
   if (!rows.length) return out.append(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
   let left = rows.length, found = 0;
