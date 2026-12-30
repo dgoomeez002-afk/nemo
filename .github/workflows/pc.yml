@@ -1,0 +1,17 @@
+name: Probar la actualización del PC
+on:
+  push: { branches: [actualizador] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  antigua:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { desde: [v1.0.17, v1.0.20] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - shell: bash
+        run: mkdir -p /c/nemo && curl -sSL -o /c/nemo/Nemo-PC.exe "https://github.com/${{ github.repository }}/releases/download/${{ matrix.desde }}/Nemo-PC.exe" && ls -la /c/nemo
+      - run: node tests/pc/actualizar.mjs C:\nemo\Nemo-PC.exe v1.0.27
