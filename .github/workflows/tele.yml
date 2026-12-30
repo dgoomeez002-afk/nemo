@@ -1,6 +1,6 @@
 name: Probar en una tele emulada
 on:
-  push: { branches: [reproductor] }
+  workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "tele-${{ github.ref }}", cancel-in-progress: true }
 jobs:
