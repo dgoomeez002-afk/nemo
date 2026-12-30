@@ -23,3 +23,11 @@ test('subtítulos', () => {
 test('carpetas de AllDebrid', () => assert.deepEqual(flatten([{ n: 'd', e: [{ n: 'a.mkv', s: 1, l: 'L' }] }]), [{ name: 'a.mkv', size: 1, link: 'L' }]));
 const { newer } = await import('../web/lib/update.js');
 test('versiones', () => { assert.ok(newer('v1.0.10', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.10')); assert.ok(newer('v1.1.0', '1.0.99')); assert.ok(!newer('beta', '1.0.1')); });
+const { quality } = await import('../web/lib/quality.js');
+test('calidad', () => {
+  const q = quality({ name: 'X 2160p', description: 'HDR10 Dolby Vision\n🇪🇸 Castellano 5.1 12,5 GB' });
+  assert.equal(q.res, '4K'); assert.deepEqual(q.tags, ['Dolby Vision', 'HDR', '5.1', 'Castellano']); assert.equal(q.bytes, 12.5e9);
+  assert.equal(quality({ name: 'algo' }).res, ''); assert.equal(quality({ behaviorHints: { filename: 'a.1080p.mkv' } }).res, '1080p');
+});
+const { parse } = await import('../web/lib/skip.js');
+test('introducciones', () => assert.deepEqual(parse({ intro: { start_sec: 3, end_sec: 60 }, recap: null }), [{ label: 'Saltar introducción', start: 3, end: 60 }]));

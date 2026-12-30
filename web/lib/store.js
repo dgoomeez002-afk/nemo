@@ -67,3 +67,5 @@ export const watching = () => Object.values(read('nemo.progress', {})).filter(x 
 const recent = () => Object.values(read('nemo.progress', {})).sort((a, b) => b.at - a.at);
 export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));
 export const lastEpisode = id => recent().find(x => x.id === id && !x.done);
+export const pref = (k, d) => read('nemo.prefs', {})[k] ?? d;
+export const setPref = (k, v) => write('nemo.prefs', { ...read('nemo.prefs', {}), [k]: v });

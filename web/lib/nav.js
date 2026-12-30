@@ -24,6 +24,13 @@ export function move(key) {
     const s = Math.max(0, main) * (dx ? 1 : 3) + cross;
     if (s < score) { score = s; best = e; }
   }
+  if (!best && dx) { // en la ficha, izquierda y derecha cambian de columna aunque no estén a la misma altura
+    const duo = cur.closest('.duo'), mid = (a.top + a.bottom) / 2;
+    for (const e of duo ? els : []) {
+      const b = e.getBoundingClientRect(); if (!duo.contains(e) || (dx > 0 ? b.left < a.right : b.right > a.left)) continue;
+      const s = Math.abs((b.top + b.bottom) / 2 - mid) + Math.abs(b.left - a.left) * .01; if (s < score) { score = s; best = e; }
+    }
+  }
   if (!best) return !!on.edge?.(key, cur);
   best.focus({ preventScroll: true });
   if (on.focus?.(best)) return true;

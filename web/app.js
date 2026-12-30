@@ -6,13 +6,16 @@ import * as ad from './lib/alldebrid.js';
 import * as ext from './lib/addons.js';
 import { play, closePlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
+import { segments } from './lib/skip.js';
+import { quality } from './lib/quality.js';
+import { available, filtering, opens } from './lib/available.js';
 import * as update from './lib/update.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.play;
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
-const tabs = [['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/buscar', 'Buscar', 'narrow'], ['#/lista', 'Mi lista'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow']];
+const tabs = [['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/buscar', 'Buscar', 'narrow'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow']];
 let turn = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
 const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', class: cls, onerror: e => e.target.remove() }) : null;
@@ -34,10 +37,28 @@ const shelf = (name, kids) => h('section', { class: 'shelf' }, h('h2', {}, name)
 const near = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { near.unobserve(e.target); e.target.load(); } }), { rootMargin: '1200px' });
 function lazyShelf(name, load, mine) {
   const s = shelf(name, busy('Cargando…'));
-  s.load = () => load().then(items => { if (mine !== turn) return; items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(card)) : s.remove(); })
-    .catch(e => { if (mine === turn) s.lastChild.replaceChildren(busy(e.message)); });
+  s.load = async () => {
+    try {
+      const items = await load(); if (mine !== turn) return;
+      if (!filtering()) return items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(card)) : s.remove();
+      const shown = [];
+      await Promise.all(items.slice(0, 14).map(async (t, i) => {
+        if (!await available(t, () => mine === turn) || mine !== turn) return;
+        const c = card(t), after = shown.find(x => x.i > i);
+        if (!shown.length) s.lastChild.replaceChildren(c); else after ? after.c.before(c) : s.lastChild.append(c);
+        shown.push({ i, c }); shown.sort((x, y) => x.i - y.i);
+      }));
+      if (mine === turn && !shown.length) { s.remove(); nothing(); }
+    } catch (e) { if (mine === turn) s.lastChild.replaceChildren(busy(e.message)); }
+  };
   near.observe(s);
   return s;
+}
+// Si el filtro deja la pantalla vacía, se dice por qué y cómo ver todo.
+function nothing() {
+  if (!view.matches('.rows') || view.querySelector('.shelf,.hero,.note')) return;
+  view.append(note('Tus addons no tienen nada que se pueda abrir', 'Se ocultan los títulos sin enlaces de vídeo directos. Puedes ver el catálogo entero o añadir otro addon.',
+    h('button', { class: 'main', onclick: () => { store.setPref('onlyPlayable', false); route(); } }, 'Ver todo el catálogo'), link('#/ajustes', 'Ajustes')));
 }
 function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
@@ -91,7 +112,7 @@ function hero(load, mine) {
   box.step = step;
   function draw() {
     const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
-    const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'check' : 'plus'), 'Mi lista'); toast(on ? 'Añadida a tu lista.' : 'Quitada de tu lista.'); } }, icon(store.inList(t.id) ? 'check' : 'plus'), 'Mi lista');
+    const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); toast(on ? 'Añadida a favoritos.' : 'Quitada de favoritos.'); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
     const name = h('h1', {}, t.title), line = h('div', {}, facts(t));
     box.replaceChildren(image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
       h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
@@ -99,7 +120,10 @@ function hero(load, mine) {
     tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
     if (!still) again();
   }
-  load().then(l => { if (mine !== turn) return; items = l.filter(x => x.background && x.overview).slice(0, 5); items.length ? draw() : box.remove(); }, () => box.remove());
+  load().then(async l => { if (mine !== turn) return; l = l.filter(x => x.background && x.overview);
+    if (!filtering()) items = l.slice(0, 5);
+    else { const ok = await Promise.all(l.slice(0, 10).map(t => available(t, () => mine === turn))); if (mine !== turn) return; items = l.filter((_, i) => ok[i]).slice(0, 5); }
+    items.length ? draw() : (box.remove(), nothing()); }, () => box.remove());
   return box;
 }
 nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(key)) return false; b.step(key === 'ArrowRight' ? 1 : -1); return true; };
@@ -147,7 +171,7 @@ function search(mine, q = '') {
 
 function list() {
   const l = store.myList();
-  view.replaceChildren(h('h1', {}, 'Mi lista'), l.length ? h('div', { class: 'grid' }, l.map(card)) : note('Tu lista está vacía', 'Abre una película o serie y pulsa «Añadir a mi lista».'));
+  view.replaceChildren(h('h1', {}, 'Favoritos'), l.length ? h('div', { class: 'grid' }, l.map(card)) : note('Aún no tienes favoritos', 'Abre una película o serie y pulsa «Añadir a favoritos».'));
 }
 
 async function detail(mine, type, id, vid) {
@@ -158,23 +182,21 @@ async function detail(mine, type, id, vid) {
   if (mine !== turn) return;
   if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
-  const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastEpisode(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done ? p : null;
-  const jump = el => () => { const f = el().querySelector('button,a'); el().scrollIntoView({ behavior: 'smooth', block: 'start' }); f?.focus({ preventScroll: true }); };
-  const star = h('button', { onclick: () => mark(store.toggleList(saved)) }), mark = on => star.replaceChildren(icon(on ? 'check' : 'plus'), on ? 'Quitar de mi lista' : 'Añadir a mi lista'); mark(store.inList(id));
+  const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastEpisode(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done && !vid ? p : null;
+  const fav = h('button', { onclick: () => mark(store.toggleList(saved)) }), mark = on => fav.replaceChildren(icon(on ? 'hearted' : 'heart'), on ? 'Quitar de favoritos' : 'Añadir a favoritos'); mark(store.inList(id));
   const ep1 = m.seasons && half && /^T\d+ E\d+/.exec(half.sub || '')?.[0];
-  const similar = m.similar?.length ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
-  const menu = h('div', { class: 'menu' },
-    ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : h('button', { onclick: jump(() => body) }, icon(m.seasons ? 'list' : 'play'), m.seasons ? 'Episodios' : half ? 'Seguir viendo' : 'Ver'),
-    ep1 ? h('button', { onclick: jump(() => body) }, icon('list'), 'Episodios') : null,
-    half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume?.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Desde el inicio') : null,
-    star,
-    m.trailer ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Tráiler') : null,
-    similar ? h('button', { onclick: jump(() => similar) }, icon('grid'), 'Similares') : null);
+  const similar = m.similar?.length && !vid ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
   const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
-  view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'),
-    h('div', { class: 'head' }, h('h1', {}, logo(m)), facts(m), vid ? null : [h('p', {}, m.overview),
-      m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null, resume, menu]), body, vid ? null : similar));
-  if (tv && !vid) menu.firstChild.focus({ preventScroll: true });
+  const about = h('div', { class: 'about' }, h('p', { class: 'plot' }, m.overview), m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null);
+  const menu = h('div', { class: 'menu' },
+    vid ? h('a', { class: 'btn', href: titleHash(saved) }, icon('list'), 'Todos los episodios') : null,
+    ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : null,
+    m.trailer ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Ver tráiler') : null,
+    fav,
+    half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Empezar desde el inicio') : null);
+  view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), h('div', { class: 'duo' },
+    h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body), similar));
+  if (tv) menu.firstChild.focus({ preventScroll: true });
   if (!m.seasons) return sources(mine, body, saved, m.streamId, '');
 
   if (vid) {
@@ -183,7 +205,7 @@ async function detail(mine, type, id, vid) {
     for (const s of [...m.seasons].sort((a, b) => (b.n === guess) - (a.n === guess))) { ep = (await m.loadSeason(s.n)).find(v => v.id === vid); if (ep) break; }
     if (mine !== turn) return;
     const label = ep ? `T${ep.season} E${ep.episode} · ${ep.title || ''}` : 'Episodio';
-    body.append(h('div', { class: 'eptop' }, h('h2', {}, label), link(titleHash(saved), 'Todos los episodios')), ep?.overview ? h('p', {}, ep.overview) : '');
+    body.append(h('h2', {}, label), ep?.overview ? h('p', {}, ep.overview) : '');
     return sources(mine, body, saved, vid, label);
   }
   const eps = h('div', { class: 'eps' }), chips = m.seasons.map(s => h('button', { onclick: () => season(s.n) }, s.name));
@@ -204,28 +226,39 @@ async function detail(mine, type, id, vid) {
 }
 
 function sources(mine, body, t, vid, sub) {
-  const from = ext.streamAddons(t.type, vid), box = h('div', { class: 'stack' });
-  body.append(h('h2', {}, 'Dónde verlo'), box);
-  if (!from.length) return box.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
-  const subs = ext.subtitles(t.type, vid).catch(() => []);
-  for (const a of from) {
-    const out = h('div', { class: 'opts' }, busy('Buscando…'));
-    box.append(h('section', {}, h('h3', {}, a.manifest.name), out));
-    ext.streams(a, t.type, vid).then(ss => { if (mine === turn) out.replaceChildren(...(ss.length ? ss.map(s => option(s, t, vid, sub, subs)) : [busy('Sin resultados.')])); })
-      .catch(e => { if (mine === turn) out.replaceChildren(busy(e.message)); });
+  const from = ext.streamAddons(t.type, vid), out = h('div', { class: 'opts' }), filters = h('div', { class: 'chips' }), state = busy('Buscando fuentes…');
+  body.append(h('h2', {}, 'Elige calidad'));
+  if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
+  body.append(filters, out, state);
+  const subs = Promise.all([ext.subtitles(t.type, vid).catch(() => []), segments(vid).catch(() => [])]), all = [], start = document.activeElement;
+  let only = '', left = from.length, closed = 0; const failed = [];
+  function draw() {
+    const kinds = [...new Set(all.map(x => x.q.res || 'Otras'))], held = document.activeElement;
+    if (only && !kinds.includes(only)) only = '';
+    filters.replaceChildren(...(kinds.length > 1 ? ['', ...kinds].map(k => h('button', { 'aria-pressed': only === k ? 'true' : 'false', onclick: () => { only = k; draw(); [...filters.children].find(c => c.textContent === (k || 'Todas'))?.focus(); } }, k || 'Todas')) : []));
+    out.replaceChildren(...all.filter(x => !only || (x.q.res || 'Otras') === only).map(x => x.el));
+    if (held !== document.activeElement && held?.isConnected) held.focus({ preventScroll: true });
+    state.textContent = [left ? 'Buscando en más addons…' : all.length ? '' : 'No hay ninguna fuente que se pueda abrir.', closed ? `${closed} resultado${closed > 1 ? 's' : ''} no compatible${closed > 1 ? 's' : ''}: no ${closed > 1 ? 'son enlaces' : 'es un enlace'} de vídeo directo${closed > 1 ? 's' : ''}.` : '', ...failed].filter(Boolean).join(' ');
+    // En la tele, el foco pasa a la primera fuente si aún no se ha tocado nada.
+    if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
+  for (const a of from) ext.streams(a, t.type, vid).then(ss => {
+    for (const s of ss) opens(s) ? all.push({ q: quality(s), s }) : closed++;
+    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs);
+    all.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
+  }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (mine === turn) draw(); });
 }
-function option(s, t, vid, sub, subs) {
-  const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId));
-  const text = [h('strong', {}, s.name || 'Ver'), h('span', {}, s.description || s.title)];
-  if (!webUrl(s.url) && !page) return h('div', { class: 'opt off' }, text, h('small', {}, 'No compatible: no es un enlace de vídeo directo'));
-  if (!webUrl(s.url)) return h('a', { class: 'opt', href: page, target: '_blank', rel: 'noopener noreferrer' }, text, h('small', {}, 'Se abre fuera de Nemo'));
-  return h('button', { class: 'opt', onclick: async () => {
-    const mine = turn, more = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, []))]);
+function option(s, q, addon, t, vid, sub, subs) {
+  const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
+  const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
+    h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && !tv && s.behaviorHints?.notWebReady && 'puede necesitar VLC aquí'].filter(Boolean).join(' · ')))];
+  if (!direct) return h('a', { class: 'opt src', href: page, target: '_blank', rel: 'noopener noreferrer' }, kids);
+  return h('button', { class: 'opt src', onclick: async () => {
+    const mine = turn, [more, skips] = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, [[], []]))]);
     if (mine !== turn || document.querySelector('.player')) return;
-    play({ url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
+    play({ url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
       headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...more] });
-  } }, text, !tv && s.behaviorHints?.notWebReady ? h('small', {}, 'Puede que necesite VLC en este dispositivo') : null);
+  } }, kids);
 }
 
 let opening = false;
@@ -233,7 +266,7 @@ async function playFile(f) {
   if (opening) return; opening = true; toast('Preparando el vídeo…');
   try {
     const u = await ad.unlock(f.link);
-    play({ url: u.url, title: f.name, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
+    play({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
   } catch (e) { toast(e.message); } finally { opening = false; }
 }
 async function debrid(mine) {
@@ -329,10 +362,12 @@ function settings(mine) {
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
       ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
         h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); again(); } }, 'Quitar')))),
+    h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Solo salen los títulos con algún vídeo que se pueda abrir. Tarda algo más, porque hay que preguntar a tus addons. En Buscar siempre sale todo.'),
+      h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar títulos sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar títulos sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no'))),
     h('section', {}, h('h2', {}, 'AllDebrid'), adBox),
     h('section', {}, h('h2', {}, 'TMDB'), tm), news,
     h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.'),
-    h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB.')));
+    h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB. Tiempos de introducción de IntroDB (introdb.app).')));
 }
 
 // ---------- navegación ----------
