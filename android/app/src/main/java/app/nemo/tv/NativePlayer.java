@@ -46,6 +46,7 @@ final class NativePlayer {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() { @Override public void run() { send(null, false); handler.postDelayed(this, 500); } };
     private ExoPlayer player;
+    private int number;
 
     NativePlayer(Activity activity, PlayerView view, Listener listener) {
         this.activity = activity;
@@ -62,6 +63,7 @@ final class NativePlayer {
             JSONObject m = new JSONObject(json);
             Map<String, String> headers = headers(m.optJSONObject("headers"));
             release();
+            number = m.optInt("n");
             DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent("Nemo/1.0")
                 .setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers);
             player = new ExoPlayer.Builder(activity, new DefaultRenderersFactory(activity).setEnableDecoderFallback(true))
@@ -126,7 +128,7 @@ final class NativePlayer {
             }
             boolean dv = v != null && MimeTypes.VIDEO_DOLBY_VISION.equals(v.sampleMimeType);
             long d = player.getDuration();
-            JSONObject o = new JSONObject().put("pos", player.getCurrentPosition() / 1000.0).put("dur", d == C.TIME_UNSET ? 0 : d / 1000.0).put("playing", player.isPlaying())
+            JSONObject o = new JSONObject().put("n", number).put("pos", player.getCurrentPosition() / 1000.0).put("dur", d == C.TIME_UNSET ? 0 : d / 1000.0).put("playing", player.isPlaying())
                 .put("buffering", player.getPlaybackState() == Player.STATE_BUFFERING).put("ended", ended).put("w", v == null ? 0 : Math.max(0, v.width)).put("h", v == null ? 0 : Math.max(0, v.height))
                 .put("mime", v == null || dv ? "" : v.sampleMimeType).put("hdr", dv ? "Dolby Vision" : v != null && ColorInfo.isTransferHdr(v.colorInfo) ? "HDR" : "").put("audio", audio).put("text", text);
             if (error != null) o.put("error", error);

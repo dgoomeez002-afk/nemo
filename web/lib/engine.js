@@ -19,11 +19,14 @@ export function track(t, i) {
   return { ...t, name: lang || own || 'Pista ' + (i + 1), detail: [lang && own, codec(t.mime), channels(t.ch), t.forced && 'forzados'].filter(Boolean).join(' · ') };
 }
 
+let plays = 0;
 export function androidEngine(on) {
-  globalThis.__player = s => on({ ...s, codec: codec(s.mime), res: label(s.w, s.h), audio: s.audio.map(track), text: s.text.map(track) });
+  // Cada vídeo lleva su número: los avisos que aún llegan del anterior no son para este.
+  const n = ++plays;
+  globalThis.__player = s => (s.n ?? n) === n && on({ ...s, codec: codec(s.mime), res: label(s.w, s.h), audio: s.audio.map(track), text: s.text.map(track) });
   const cmd = (name, a = 0, b = 0) => native.player(name, a, b);
   return {
-    load: (url, pos, headers) => native.load(JSON.stringify({ url, pos, headers })),
+    load: (url, pos, headers) => native.load(JSON.stringify({ n, url, pos, headers })),
     play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i),
     audio: t => cmd('audio', t.g, t.t), text: t => t ? cmd('text', t.g, t.t) : cmd('text', -1),
     destroy() { cmd('stop'); globalThis.__player = () => {}; },
