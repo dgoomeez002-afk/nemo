@@ -8,3 +8,4 @@
 ## También es nuevo
 
 - Reproductor nuevo: pausa con sinopsis y capítulos, búsqueda con miniaturas y panel de audio y subtítulos con ▼.
+- En el PC y el móvil, el botón de abrir en otro reproductor está a la vista, arriba a la derecha.

@@ -146,7 +146,8 @@ nav.on.focus = el => {
   }, 220);
   return true;
 };
-addEventListener('pointerdown', () => { if (spotFor) clearSpot(); });
+// Con 'click' y no con 'pointerdown': quitar el texto mueve las filas, y el clic caería en otro sitio.
+addEventListener('click', e => { if (spotFor && e.detail) clearSpot(); });
 addEventListener('wheel', () => { if (spotFor) clearSpot(); }, { passive: true });
 
 // Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
