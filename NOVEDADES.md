@@ -1,10 +1,10 @@
-## Reproductor nuevo
+## Inicio a tu gusto
 
-- **Pausa**: ves el título, la sinopsis, la barra con capítulos, lo que queda y a qué hora termina.
-- **◀ ▶** busca con miniaturas del vídeo. OK salta a ese punto y Atrás lo cancela.
-- **▼** abre audio, subtítulos y reproducción: capítulos, velocidad, temporizador y formato de imagen.
-- Arriba salen la calidad, el códec y el idioma.
-- Los subtítulos de tus addons se pueden adelantar o retrasar.
-- El mismo reproductor en la tele, el PC y el iPhone.
+- En **Ajustes › Personalización › Inicio** eliges qué filas se ven: destacados, seguir viendo, recomendaciones, tendencias, addons y categorías.
+- **Quitar algo de «Seguir viendo»**: mantén pulsado OK encima del título. En el móvil, mantén el dedo o pulsa la ✕. En el PC, la ✕ sale al pasar el ratón.
+- Al quitarlo no se pierde el punto por el que ibas.
+- Bajando por Inicio ya no hay botones debajo de las carátulas: vas de fila en fila.
 
-En la tele no salen miniaturas con vídeos 4K, para que vaya fluida.
+## También es nuevo
+
+- Reproductor nuevo: pausa con sinopsis y capítulos, búsqueda con miniaturas y panel de audio y subtítulos con ▼.

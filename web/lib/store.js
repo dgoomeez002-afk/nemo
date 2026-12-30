@@ -62,7 +62,9 @@ export function saveProgress(key, info, pos, dur) {
   write('nemo.progress', Object.fromEntries(keep.map(x => [x.key, x])));
 }
 export function dropProgress(key) { const a = read('nemo.progress', {}); delete a[key]; write('nemo.progress', a); }
-export const watching = () => Object.values(read('nemo.progress', {})).filter(x => !x.done).sort((a, b) => b.at - a.at).slice(0, 20);
+// Sale de Inicio pero conserva el punto; al volver a verlo se guarda de nuevo sin la marca.
+export function hideProgress(key) { const a = read('nemo.progress', {}); if (a[key]) a[key].hidden = true; write('nemo.progress', a); }
+export const watching = () => Object.values(read('nemo.progress', {})).filter(x => !x.done && !x.hidden).sort((a, b) => b.at - a.at).slice(0, 20);
 // Último título del catálogo que se ha visto, para recomendar, y último episodio a medias de una serie.
 const recent = () => Object.values(read('nemo.progress', {})).sort((a, b) => b.at - a.at);
 export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));

@@ -48,12 +48,51 @@ function lazyShelf(name, load, mine, tall) {
   near.observe(s);
   return s;
 }
+// Qué se ve en Inicio: se elige en Ajustes › Personalización.
+const HOME = [['hero', 'Destacados', 'La portada grande de arriba'], ['watching', 'Seguir viendo', 'Lo que has dejado a medias'], ['similar', 'Recomendaciones', 'Títulos parecidos a lo que has visto'],
+  ['popular', 'Tendencias y populares', 'Lo más visto y lo mejor valorado'], ['addons', 'Filas de tus addons', 'Los catálogos que añaden tus addons'], ['cats', 'Categorías', 'Acción, comedia, terror…']];
+const shows = id => store.pref('home.' + id, true), unfinished = () => shows('watching') ? store.watching() : [];
+
+// Menú de un título: se abre manteniendo OK o el dedo encima, o con el botón derecho.
+let popup = null, enter = false;
+addEventListener('keydown', e => { if (e.key === 'Enter') enter = true; }, true); addEventListener('keyup', e => { if (e.key === 'Enter') enter = false; }, true);
+function closeMenu(refocus = true) { if (!popup) return false; const { box, from } = popup; popup = null; box.remove(); if (refocus && from.isConnected) from.focus({ preventScroll: true }); return true; }
+function openMenu(from, title, text, actions) {
+  closeMenu(false);
+  let held = enter; const born = Date.now(); // OK sigue pulsado al abrirse: no debe elegir nada hasta soltarlo
+  const box = h('div', { class: 'overlay sheet pop', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: e => { if (e.target === box && Date.now() - born > 700) closeMenu(); } },
+    h('div', {}, h('h2', {}, title), h('p', {}, text), actions.map(([name, fn], i) => h('button', { class: i ? null : 'main', onclick: () => { if (Date.now() - born < 250) return; closeMenu(!fn); fn?.(); } }, name))));
+  box.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.repeat || held)) e.preventDefault(); }, true);
+  box.addEventListener('keyup', () => { held = false; }, true);
+  popup = { box, from }; document.body.append(box); box.querySelector('button').focus();
+}
+function onHold(el, fn) {
+  let timer, done = false, x = 0, y = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; }, fire = () => { stop(); if (done) return; done = true; fn(); };
+  el.addEventListener('keydown', e => { if (e.key !== 'Enter') return stop(); e.preventDefault(); if (e.repeat) { if (timer) fire(); return; } done = false; stop(); timer = setTimeout(fire, 550); });
+  el.addEventListener('keyup', e => { if (e.key === 'Enter' && timer) { stop(); el.click(); } });
+  el.addEventListener('blur', stop);
+  el.addEventListener('pointerdown', e => { done = false; if (e.pointerType === 'mouse') return; x = e.clientX; y = e.clientY; stop(); timer = setTimeout(fire, 550); });
+  el.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, stop);
+  el.addEventListener('contextmenu', e => { e.preventDefault(); fire(); done = false; });
+  el.addEventListener('click', e => { if (done) { done = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+}
+
 function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
-  const b = h('button', { class: 'card', 'data-spot': true, onclick: () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash) }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
+  const b = h('button', { class: 'card', 'data-spot': true, 'aria-description': 'Mantén pulsado para quitarlo de Inicio' }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
   b.item = x;
-  const s = h('div', { class: 'resume' }, b, h('div', { class: 'under' }, h('small', {}, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')),
-    tv ? null : h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar')));
+  const s = h('div', { class: 'resume' }, b, h('small', { class: 'under' }, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')));
+  function drop() {
+    const row = s.closest('.shelf'), near = (s.nextElementSibling || s.previousElementSibling)?.querySelector('.card'), other = near || row?.nextElementSibling?.querySelector('.card') || view.querySelector('.hero a') || document.querySelector('#nav [aria-current]');
+    store.hideProgress(x.key); s.remove(); if (!near) row?.remove(); else if (row.last === b) row.last = near;
+    other?.focus({ preventScroll: true }); if (tv && other) nav.on.focus(other); toast('Quitado de Inicio.');
+  }
+  // tabindex -1: las flechas nunca pasan por esta equis, solo se usa con el ratón o el dedo.
+  if (!tv) s.append(h('button', { class: 'drop', tabindex: '-1', 'aria-label': 'Quitar ' + x.title + ' de Inicio', title: 'Quitar de Inicio', onclick: drop }, '✕'));
+  onHold(b, () => openMenu(b, x.title, 'Si lo quitas de Inicio, conserva el punto por el que ibas y vuelve a salir cuando lo sigas viendo.', [['Quitar de Inicio', drop], ['Cancelar', null]]));
+  b.addEventListener('click', () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash));
   return s;
 }
 
@@ -70,7 +109,7 @@ function backdrop(src) {
   const i = h('img', { src, alt: '', onload: () => { i.classList.add('on'); setTimeout(() => old.forEach(o => o.remove()), 400); }, onerror: () => i.remove() });
   stage.append(i);
 }
-function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting', 'staged'); stage.replaceChildren(); spot.replaceChildren(); document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
+function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting', 'staged'); stage.replaceChildren(); spot.replaceChildren(); view.style.paddingTop = ''; document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
 nav.on.focus = el => {
   if (document.documentElement.classList.contains('ficha')) { // solo se desplaza la lista, nunca la ficha
     const list = el.closest('.opts,.eps'), row = el.closest('.row,.chips');
@@ -89,12 +128,15 @@ nav.on.focus = el => {
   s.last = el;
   const row = s.querySelector('.row'), pad = parseFloat(getComputedStyle(row).paddingLeft), box = el.closest('.resume') || el;
   row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - pad, behavior: 'smooth' });
-  scrollTo({ top: scrollY + s.getBoundingClientRect().top - innerHeight * .58, behavior: 'smooth' });
+  // Sin portada encima, la primera fila no puede bajar sola: se le hace sitio al texto del título.
+  let to = scrollY + s.getBoundingClientRect().top - innerHeight * .58;
+  if (to < 0) { view.style.paddingTop = parseFloat(getComputedStyle(view).paddingTop) - to + 'px'; to = 0; }
+  scrollTo({ top: to, behavior: 'smooth' });
   for (const e of view.children) e.classList.toggle('past', !!(e.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING));
   document.body.classList.add('spotting');
   if (!t || t === spotFor) return true;
   spotFor = t; clearTimeout(spotTimer);
-  const draw = m => spot.replaceChildren(h('h2', {}, logo(m)), t.adLink ? '' : facts(m), h('p', { class: 'plot' }, m.overview));
+  const draw = m => spot.replaceChildren(h('h2', {}, logo(m)), t.adLink ? '' : facts(m), h('p', { class: 'plot' }, m.overview), t.key ? h('p', { class: 'fine' }, `Mantén pulsado ${tv ? 'OK' : 'Intro'} para quitarlo de Inicio`) : '');
   draw(t);
   spotTimer = setTimeout(async () => {
     backdrop(t.background || t.poster);
@@ -159,16 +201,19 @@ nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['Arrow
 // ---------- pantallas ----------
 const cats = (type, list, extra = []) => h('nav', { class: 'cats', 'aria-label': 'Categorías' }, extra, list.map(([id, name]) => h('a', { href: `#/genero/${type}/${id}/${enc(name)}` }, name)));
 function browse(mine, type) {
-  const on = !!store.secret('tmdb'), watching = type ? [] : store.watching(), rows = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...ext.rows(type)];
+  const on = !!store.secret('tmdb'), want = id => type || shows(id), watching = type ? [] : unfinished(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...ext.rows(type)];
+  const rows = [...(on ? tmdb.rows(type, want('similar') ? store.lastSeen() : null).filter(([n]) => want('popular') || n.startsWith('Porque viste')) : []), ...(want('addons') ? ext.rows(type) : [])];
   view.classList.add('rows');
   view.replaceChildren(...[
-    on && hero(() => tmdb.trending(type), mine, type),
-    on && !tv && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
+    on && want('hero') && hero(() => tmdb.trending(type), mine, type),
+    on && !tv && want('cats') && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
     watching.length && resumeShelf(watching),
-    !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
+    all.length && !rows.length && !watching.length && !(on && (want('hero') || want('cats'))) && note('Inicio está vacío', 'Has ocultado todas sus filas. Puedes volver a mostrarlas en Ajustes.', link('#/ajustes/personalizacion', 'Elegir qué se ve', 'main')),
+    !all.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
-    on && tv && cats(type || 'movie', tmdb.GENRES[type || 'movie']),
+    on && tv && want('cats') && cats(type || 'movie', tmdb.GENRES[type || 'movie']),
   ].filter(Boolean));
+  if (tv && !type && !view.querySelector('.hero') && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
 }
 const home = mine => browse(mine);
 async function genrePage(mine, type, id, name) {
@@ -188,7 +233,7 @@ async function genrePage(mine, type, id, name) {
 function ideas(mine, out) {
   if (!store.secret('tmdb')) return out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
   const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
-  out.append(...[seen && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
+  out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
     lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean),
     h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.GENRES.movie)));
 }
@@ -450,7 +495,10 @@ function settings(mine, part) {
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
     personalizacion: ['Personalización', () => [tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
-      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null, h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
+      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null,
+      h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
+        onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
+      h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
       ? h('div', { class: 'pair' }, qr(remote), h('div', { class: 'stack' }, h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás conectar AllDebrid y TMDB, y enviar addons.'), h('p', {}, 'Deja esta pantalla abierta hasta terminar.'), state))
       : h('p', {}, 'La tele no detecta la red local. Conéctala a la misma wifi que el móvil y vuelve a entrar en Ajustes.')); }] } : {}),
@@ -498,7 +546,7 @@ function comeBack(k) {
   view.replaceChildren(...k.nodes);
   let el = k.el;
   if (k.rows && k.seen !== plays()) { // se ha visto algo entretanto: solo se rehace esa fila
-    const old = view.querySelector('.watching'), l = here.page ? [] : store.watching(), key = old?.contains(el) ? el.item?.key : null, fresh = l.length ? resumeShelf(l) : null;
+    const old = view.querySelector('.watching'), l = here.page ? [] : unfinished(), key = old?.contains(el) ? el.item?.key : null, fresh = l.length ? resumeShelf(l) : null;
     if (old) fresh ? old.replaceWith(fresh) : old.remove(); else if (fresh) (view.querySelector('.shelf') || view.lastChild)?.before(fresh);
     if (key) el = [...fresh?.querySelectorAll('.card') || []].find(c => c.item.key === key) || fresh?.querySelector('.card') || null;
   }
@@ -508,7 +556,7 @@ function comeBack(k) {
   if (el?.isConnected) { el.focus({ preventScroll: true }); if (tv && k.rows) nav.on.focus(el); }
 }
 function route() {
-  closePlayer(); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
+  closePlayer(); closeMenu(false); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
   const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   const known = history.state?.n, n = known ?? ++serial, back = known != null && here && known < here.n; serial = Math.max(serial, n);
   if (known == null) { history.replaceState({ n }, ''); for (const k of kept.keys()) if (k > n) kept.delete(k); }
@@ -524,8 +572,8 @@ function route() {
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (backPlayer() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) update.close(); });
+globalThis.__back = () => { if (backPlayer() || closeMenu() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
