@@ -13,6 +13,7 @@ async function cdp(tries = 60) {
 spawn(exe, ['--remote-debugging-port=9333'], { detached: true, stdio: 'ignore' }).unref();
 const js = await cdp(); await wait(3000);
 console.log('ANTES versión', await js('NemoNative.version()')); console.log(ps()); console.log(files());
+const [size] = [statSync(exe).size];
 await js(`window.U=[];addEventListener('message',e=>{if(e.data&&e.data.nemoUpdate)U.push(e.data.nemoUpdate)});NemoNative.update('${to}');0`);
 const start = Date.now(); let last = '';
 while (Date.now() - start < 150000) {
@@ -22,5 +23,5 @@ while (Date.now() - start < 150000) {
 const alive = ps(); console.log('AL FINAL\n' + (alive || 'ningún Nemo abierto'));
 execSync('powershell -NoProfile -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"'); await wait(3000);
 spawn(exe, ['--remote-debugging-port=9333'], { detached: true, stdio: 'ignore' }).unref();
-const v = await (await cdp())('NemoNative.version()'); console.log('Versión del archivo ahora:', v);
-const ok = alive && 'v' + v === to; console.log(ok ? 'BIEN  se actualiza y se vuelve a abrir' : 'MAL   ' + (alive ? 'no cambia de versión' : 'no se vuelve a abrir')); process.exit(ok ? 0 : 1);
+const v = await (await cdp())('NemoNative.version()'); console.log('Versión del archivo ahora:', v); await wait(6000);
+console.log('archivos', files()); const ok = alive && 'v' + v === to; console.log(ok ? 'BIEN  se actualiza y se vuelve a abrir' : 'MAL   ' + (alive ? 'no cambia de versión' : 'no se vuelve a abrir')); process.exit(ok ? 0 : 1);

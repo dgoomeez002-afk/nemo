@@ -4,14 +4,27 @@ on:
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
-  antigua:
+  actualizar:
     runs-on: windows-latest
-    timeout-minutes: 12
-    strategy: { fail-fast: false, matrix: { desde: [v1.0.17, v1.0.20] } }
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - shell: bash
-        run: mkdir -p /c/nemo && curl -sSL -o /c/nemo/Nemo-PC.exe "https://github.com/${{ github.repository }}/releases/download/${{ matrix.desde }}/Nemo-PC.exe" && ls -la /c/nemo
-      - run: node tests/pc/actualizar.mjs C:\nemo\Nemo-PC.exe v1.0.27
+      - name: Compilar dos versiones que se actualizan desde este mismo equipo
+        run: |
+          mkdir -p "/c/nemo prueba" /c/servidor
+          cd desktop && npm ci
+          sed -i 's#https://api.github.com/repos/${REPO}/releases/tags/${tag}#http://127.0.0.1:8000/${tag}.json#; s#https://github.com/${REPO}/releases/download/${tag}/Nemo-PC.exe#http://127.0.0.1:8000/${tag}.exe#' main.js
+          grep -c 127.0.0.1 main.js
+          for v in 1 2 3; do npm version 9.0.$v --no-git-tag-version --allow-same-version; npm run dist; cp dist/Nemo-PC.exe /c/servidor/v9.0.$v.exe
+            echo "{\"assets\":[{\"name\":\"Nemo-PC.exe\",\"size\":$(stat -c %s /c/servidor/v9.0.$v.exe),\"digest\":\"sha256:$(sha256sum /c/servidor/v9.0.$v.exe | cut -d' ' -f1)\"}]}" > /c/servidor/v9.0.$v.json; done
+          cp /c/servidor/v9.0.1.exe "/c/nemo prueba/Nemo-PC.exe"
+      - name: Actualizar dos veces seguidas
+        run: |
+          (cd /c/servidor && python -m http.server 8000 >/dev/null 2>&1 &)
+          sleep 2
+          node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.2
+          powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
+          node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.3
