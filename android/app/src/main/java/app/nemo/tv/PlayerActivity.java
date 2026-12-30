@@ -118,10 +118,20 @@ public class PlayerActivity extends Activity {
             top.setVisibility(shown);
         });
     }
+    private int ticks;
+    private String key = "";
+    private void keep() {
+        if (player == null || player.getDuration() == C.TIME_UNSET || player.getCurrentPosition() < 5000) return;
+        try {
+            getSharedPreferences("player", MODE_PRIVATE).edit().putString("last", new JSONObject().put("key", key)
+                .put("pos", player.getCurrentPosition() / 1000.0).put("dur", player.getDuration() / 1000.0).toString()).apply();
+        } catch (org.json.JSONException ignored) { }
+    }
     private void doSkip() { if (player != null) player.seekTo(skipTo); skip.setVisibility(View.GONE); view.requestFocus(); }
     /** Hora actual, hora de fin y botón de saltar mientras dura la introducción o el resumen. */
     private void tick() {
         if (player == null) return;
+        if (++ticks % 20 == 0) keep();
         java.text.DateFormat hm = android.text.format.DateFormat.getTimeFormat(this);
         long now = System.currentTimeMillis(), pos = player.getCurrentPosition(), dur = player.getDuration();
         clock.setText(hm.format(new Date(now)));
@@ -175,6 +185,7 @@ public class PlayerActivity extends Activity {
 
     private void start(JSONObject m) throws Exception {
         ((TextView) findViewById(android.R.id.title)).setText(m.optString("heading", m.getString("title")));
+        key = m.optString("key");
         tags = m.optString("quality");
         episode = m.optString("episode");
         if (m.optJSONArray("skips") != null) skips = m.getJSONArray("skips");
@@ -243,6 +254,6 @@ public class PlayerActivity extends Activity {
         super.finish();
     }
 
-    @Override protected void onStop() { super.onStop(); if (player != null) player.pause(); }
+    @Override protected void onStop() { super.onStop(); keep(); if (player != null) player.pause(); }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (player != null) player.release(); super.onDestroy(); }
 }

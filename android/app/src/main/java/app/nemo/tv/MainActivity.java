@@ -41,6 +41,9 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setTextZoom(100);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -99,6 +102,8 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** Último punto que guardó el reproductor, por si la app se cerró a mitad. */
+        @JavascriptInterface public String lastPosition() { return getSharedPreferences("player", MODE_PRIVATE).getString("last", "{}"); }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void update(String tag) { pool.execute(() -> updater.run(tag)); }
         /** Abre la página para el móvil y devuelve su dirección, o "" si no hay red local. */

@@ -4,7 +4,7 @@ import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
 import * as ext from './lib/addons.js';
-import { play, closePlayer } from './lib/player.js';
+import { play, closePlayer, recover } from './lib/player.js';
 import * as nav from './lib/nav.js';
 import { segments } from './lib/skip.js';
 import { quality } from './lib/quality.js';
@@ -52,7 +52,7 @@ function resumeCard(x) {
   const b = h('button', { class: 'card', 'data-spot': true, onclick: () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash) }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
   b.item = x;
   const s = h('div', { class: 'resume' }, b, h('div', { class: 'under' }, h('small', {}, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')),
-    h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar')));
+    tv ? null : h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar')));
   return s;
 }
 
@@ -61,14 +61,29 @@ const stage = document.getElementById('stage'), spot = document.getElementById('
 let spotFor = null, spotTimer;
 function backdrop(src) {
   const old = [...stage.children];
+  document.body.classList.toggle('staged', !!webUrl(src));
   if (!webUrl(src)) return stage.replaceChildren();
+  if (old.length && old[old.length - 1].src === src) return;
   const i = h('img', { src, alt: '', onload: () => { i.classList.add('on'); setTimeout(() => old.forEach(o => o.remove()), 400); }, onerror: () => i.remove() });
   stage.append(i);
 }
-function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting'); stage.replaceChildren(); spot.replaceChildren(); document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
+function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting', 'staged'); stage.replaceChildren(); spot.replaceChildren(); document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
 nav.on.focus = el => {
+  if (document.documentElement.classList.contains('ficha')) { // solo se desplaza la lista, nunca la ficha
+    const list = el.closest('.opts,.eps'), row = el.closest('.row,.chips');
+    if (list) { const a = el.getBoundingClientRect(), b = list.getBoundingClientRect(); list.scrollTo({ top: list.scrollTop + a.top - b.top - (b.height - a.height) / 2, behavior: 'smooth' }); }
+    else row?.scrollTo({ left: el.offsetLeft - 100, behavior: 'smooth' });
+    return true;
+  }
   const s = el.closest('.shelf'), t = el.item;
-  if (!s || !s.parentElement.matches('#view.rows') || innerWidth < 900) { if (spotFor) clearSpot(); return false; }
+  if (!s || !s.parentElement.matches('#view.rows') || innerWidth < 900) {
+    if (spotFor) clearSpot();
+    const top = tv && view.matches('.rows') && el.closest('.hero,#bar');
+    if (!top) return false;
+    view.querySelector('.hero')?.paint?.(); scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
+  }
+  s.last = el;
   const row = s.querySelector('.row'), pad = parseFloat(getComputedStyle(row).paddingLeft), box = el.closest('.resume') || el;
   row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - pad, behavior: 'smooth' });
   scrollTo({ top: scrollY + s.getBoundingClientRect().top - innerHeight * .58, behavior: 'smooth' });
@@ -89,6 +104,26 @@ nav.on.focus = el => {
 addEventListener('pointerdown', () => { if (spotFor) clearSpot(); });
 addEventListener('wheel', () => { if (spotFor) clearSpot(); }, { passive: true });
 
+// Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
+nav.on.step = (key, el) => {
+  if (!tv || !['ArrowUp', 'ArrowDown'].includes(key) || !view.matches('.rows') || document.querySelector('.overlay')) return false;
+  const can = e => [...e.querySelectorAll('a[href]:not([tabindex="-1"]),button:not([tabindex="-1"])')].filter(x => x.getClientRects().length);
+  const all = [document.getElementById('bar'), ...view.children].filter(e => can(e).length), at = all.findIndex(e => e.contains(el));
+  if (at < 0) return false;
+  const next = all[at + (key === 'ArrowDown' ? 1 : -1)]; if (!next) return true;
+  const to = next.id === 'bar' ? next.querySelector('[aria-current]') || can(next)[0] : next.last?.isConnected ? next.last : can(next)[0];
+  to.focus({ preventScroll: true });
+  if (!nav.on.focus(to)) to.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  return true;
+};
+// La barra se esconde al bajar y vuelve al subir.
+let lastY = 0;
+addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - lastY) < 6) return; document.body.classList.toggle('down', y > lastY && y > 60); lastY = y; }, { passive: true });
+function toTop() {
+  clearSpot(); scrollTo({ top: 0, behavior: 'smooth' }); document.body.classList.remove('down');
+  (view.querySelector('.hero a') || document.querySelector('#nav [aria-current]'))?.focus({ preventScroll: true }); view.querySelector('.hero')?.paint?.();
+}
+
 // ---------- portada ----------
 let heroTimer;
 function hero(load, mine) {
@@ -96,13 +131,15 @@ function hero(load, mine) {
   let items = [], at = 0;
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   function step(d) { at = (at + d + items.length) % items.length; draw(); }
-  box.step = step;
+  box.step = step; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
   function draw() {
     const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
     const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); toast(on ? 'Añadida a favoritos.' : 'Quitada de favoritos.'); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
     const name = h('h1', {}, t.title), line = h('div', {}, facts(t));
-    box.replaceChildren(image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
+    box.replaceChildren(tv ? '' : image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
       h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
+    box.paint();
+    if (tv && (document.activeElement === document.body || !document.activeElement)) box.querySelector('.actions>*').focus({ preventScroll: true });
     if (held >= 0) box.querySelectorAll('.actions>*')[held]?.focus({ preventScroll: true });
     tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
     if (!still) again();
@@ -121,10 +158,11 @@ function browse(mine, type) {
   view.classList.add('rows');
   view.replaceChildren(...[
     on && hero(() => tmdb.trending(type), mine),
-    on && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
+    on && !tv && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
     watching.length && shelf('Seguir viendo', watching.map(resumeCard)),
     !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
+    on && tv && cats(type || 'movie', tmdb.GENRES[type || 'movie']),
   ].filter(Boolean));
 }
 const home = mine => browse(mine);
@@ -183,14 +221,18 @@ async function detail(mine, type, id, vid) {
   const similar = m.similar?.length && !vid ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
   const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
   const about = h('div', { class: 'about' }, h('p', { class: 'plot' }, m.overview), m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null);
+  // En la tele todo cabe en pantalla: los títulos similares se abren en la columna derecha.
+  const more = tv && m.similar?.length && !vid ? h('div', { class: 'stack', hidden: true }, h('h2', {}, 'Más como esto'), h('div', { class: 'opts' }, h('div', { class: 'grid' }, m.similar.slice(0, 18).map(card)))) : null;
+  const swap = more ? h('button', { onclick: () => { const on = more.hidden; more.hidden = !on; body.hidden = on; swap.replaceChildren(icon(on ? 'list' : 'grid'), on ? (m.seasons ? 'Ver episodios' : 'Ver fuentes') : 'Ver similares'); if (on) more.querySelector('.card').focus({ preventScroll: true }); } }, icon('grid'), 'Ver similares') : null;
+  if (tv) document.documentElement.classList.add('ficha');
   const menu = h('div', { class: 'menu' },
     vid ? h('a', { class: 'btn', href: titleHash(saved) }, icon('list'), 'Todos los episodios') : null,
     ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : null,
     m.trailer ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Ver tráiler') : null,
-    fav,
+    fav, swap,
     half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Empezar desde el inicio') : null);
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), h('div', { class: 'duo' },
-    h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body), similar));
+    h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(m)), about, resume, menu), body, more), tv ? null : similar));
   if (tv) menu.firstChild.focus({ preventScroll: true });
   if (!m.seasons) return sources(mine, body, saved, m.streamId, '');
 
@@ -289,22 +331,22 @@ async function waitPin(p, mine) {
   return false;
 }
 
-// Solo en la tele: sirve una página en la red de casa para configurar todo desde el móvil.
-function phone(mine) {
-  const url = native?.setupStart?.();
-  if (!url) return view.replaceChildren(note('No hay red local', 'Conecta la tele a la misma wifi que el móvil y vuelve a intentarlo.', h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/ajustes', 'Ajustes')));
-  const state = h('ul', { class: 'state' });
-  const now = () => ({ tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name) });
-  const draw = () => { const s = now(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); return s; };
+const setupState = () => ({ tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name) });
+// Abre la página para el móvil (una por pantalla) y atiende lo que llega. Devuelve su dirección.
+let pairing = null;
+function pair(mine, changed) {
+  if (pairing?.mine === mine) { pairing.changed = changed; return pairing.url; }
+  const url = native?.setupStart?.(); if (!url) return null;
+  const me = pairing = { mine, url, changed }, done = () => { me.changed(); return setupState(); };
   let pin = null;
   const act = {
-    state: draw,
-    tmdb: async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); toast('TMDB conectado.'); return draw(); },
-    addon: async v => { const { name } = await ext.install(v); toast(name + ' añadido.'); return { ...draw(), added: name }; },
+    state: setupState,
+    tmdb: async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); toast('TMDB conectado.'); return done(); },
+    addon: async v => { const { name } = await ext.install(v); toast(name + ' añadido.'); return { ...done(), added: name }; },
     alldebrid: async () => {
       if (!pin) {
         pin = await ad.pinStart();
-        waitPin(pin, mine).then(ok => { if (ok) { toast('AllDebrid conectado.'); draw(); } }, e => toast(e.message)).finally(() => { pin = null; });
+        waitPin(pin, mine).then(ok => { if (ok) { toast('AllDebrid conectado.'); done(); } }, e => toast(e.message)).finally(() => { pin = null; });
       }
       return { pin: pin.pin, url: webUrl(pin.user_url) || 'https://alldebrid.com/pin/' };
     },
@@ -315,6 +357,16 @@ function phone(mine) {
     catch (e) { out = { error: e.message }; }
     native.setupReply(id, JSON.stringify(out));
   };
+  return url;
+}
+
+// Solo en la tele: sirve una página en la red de casa para configurar todo desde el móvil.
+function phone(mine) {
+  const link2 = pair(mine, () => draw());
+  if (!link2) return view.replaceChildren(note('No hay red local', 'Conecta la tele a la misma wifi que el móvil y vuelve a intentarlo.', h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/ajustes', 'Ajustes')));
+  const url = link2;
+  const state = h('ul', { class: 'state' });
+  const draw = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
   view.replaceChildren(h('h1', {}, 'Configura con el móvil'), h('div', { class: 'pair' }, qr(url), h('div', { class: 'stack' },
     h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás pegar tus addons y tu clave de TMDB, y conectar AllDebrid.'),
     h('p', { class: 'facts' }, url), state, h('div', { class: 'actions' }, link('#/', 'Listo', 'main'), link('#/ajustes', 'Ajustes')))));
@@ -344,6 +396,7 @@ function settings(mine) {
       const p = await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site;
       adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
         h('div', { class: 'pair' }, tv ? qr(full) : null, h('p', { class: 'pin' }, p.pin)), busy('Esperando tu confirmación…'));
+      if (tv) adBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
       if (await waitPin(p, mine)) { toast('AllDebrid conectado.'); return again(); }
       if (mine === turn) { toast('El código ha caducado. Pide otro.'); adForm(); }
     } catch (e) { if (mine === turn) { toast(e.message); adForm(); } }
@@ -357,17 +410,23 @@ function settings(mine) {
     ? [h('p', {}, 'Conectado.'), h('button', { onclick: async () => { await store.setSecret('tmdb', ''); again(); } }, 'Quitar clave')]
     : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: se pide en themoviedb.org, en Ajustes, API.'),
       form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
+  const addonList = h('div', { class: 'addons' });
+  const drawAddons = () => addonList.replaceChildren(...ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
+    h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); drawAddons(); } }, 'Quitar'))));
+  drawAddons();
+  const remote = native?.setupStart ? pair(mine, () => { drawAddons(); adForm(); }) : null;
+  const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil para enviar un addon a la tele. Se guarda solo. También sirve para AllDebrid y TMDB.')) : null;
+  const sizes = tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
+    onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null;
   const news = h('section', {}, h('h2', {}, 'Versión'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
     native?.version ? h('button', { onclick: async e => { e.target.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } e.target.disabled = false; } }, 'Buscar actualizaciones') : null);
   const colors = h('div', { class: 'swatches' }, THEMES.map(([id, name]) => h('button', { 'aria-pressed': store.pref('theme', '') === id ? 'true' : 'false',
     onclick: e => { store.setPref('theme', id); theme(); [...colors.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, h('i', { 'data-theme': id || 'oceano' }), name)));
   view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'settings' },
-    h('section', {}, h('h2', {}, 'Color'), colors),
-    native?.setupStart ? h('section', {}, h('h2', {}, 'Desde el móvil'), h('p', {}, 'Escanea un código QR y pega ahí tus addons y claves, sin escribir con el mando.'), link('#/movil', 'Mostrar código QR', 'main')) : null,
+    h('section', {}, h('h2', {}, 'Color'), colors), sizes,
     h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
-      ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
-        h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); again(); } }, 'Quitar')))),
+      mobile, addonList),
     h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Si abres una película y ningún addon tiene nada que se pueda ver, deja de salir en Inicio durante 12 horas.'),
       h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar películas sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar películas sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no'))),
     h('section', {}, h('h2', {}, 'AllDebrid'), adBox),
@@ -378,7 +437,7 @@ function settings(mine) {
 
 // ---------- navegación ----------
 function route() {
-  closePlayer(); native?.setupStop?.(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows');
+  closePlayer(); native?.setupStop?.(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha'); document.body.classList.remove('down'); lastY = 0;
   const mine = ++turn, [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   const now = href => href === '#/' + p ? 'page' : null;
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
@@ -388,14 +447,21 @@ function route() {
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (closePlayer() || update.close()) return true; if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+globalThis.__back = () => { if (closePlayer() || update.close()) return true; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer() || update.close(); });
 
-if (tv) document.documentElement.classList.add('tv');
+// Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
+const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
+function scale() {
+  const w = store.pref('width', 1440), z = (real / w).toFixed(4);
+  document.querySelector('meta[name=viewport]').content = `width=${w},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no`;
+}
+if (tv) { document.documentElement.classList.add('tv'); scale(); }
 theme();
 store.openVault().then(() => {
   nav.start();
   addEventListener('hashchange', route);
+  recover();
   route();
   window.__nemoReady = true;
   update.start();

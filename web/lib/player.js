@@ -6,9 +6,19 @@ import * as store from './store.js';
 
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let current = null;
+const forget = () => { try { localStorage.removeItem('nemo.playing'); } catch { /* nada */ } };
+// Si la tele se apagó o cerró Nemo a mitad de un vídeo, recupera el último punto que guardó el reproductor.
+export function recover() {
+  try {
+    const p = JSON.parse(localStorage.getItem('nemo.playing')); if (!p || !native?.lastPosition) return;
+    const at = JSON.parse(native.lastPosition()); if (at.key === p.key) store.saveProgress(p.key, p.info, at.pos, at.dur);
+    forget();
+  } catch { forget(); }
+}
 globalThis.__playerClosed = (pos, dur, error) => {
   const c = current; current = null; if (!c) return;
   store.saveProgress(c.key, c.info, pos, dur);
+  forget();
   if (error) toast('No se ha podido reproducir: ' + error);
   c.onclose?.();
 };
@@ -19,7 +29,8 @@ export function play(media) {
   const p = store.progress(media.key), pos = p && !p.done ? p.pos : 0, subs = pick(media.subtitles || []);
   if (!native?.play) return web(media, pos, subs);
   current = media;
-  native.play(JSON.stringify({ url: media.url, title: media.title, heading: media.heading || media.title, episode: media.episode || '', series: !!media.series, skips: media.skips || [], quality: media.quality || '', pos, headers: media.headers || {}, subtitles: subs }));
+  try { localStorage.setItem('nemo.playing', JSON.stringify({ key: media.key, info: media.info })); } catch { /* sin sitio */ }
+  native.play(JSON.stringify({ key: media.key, url: media.url, title: media.title, heading: media.heading || media.title, episode: media.episode || '', series: !!media.series, skips: media.skips || [], quality: media.quality || '', pos, headers: media.headers || {}, subtitles: subs }));
 }
 
 function web(media, pos, subs) {
