@@ -21,3 +21,5 @@ test('subtítulos', () => {
   const p = pick([{ url: 'a', lang: 'eng' }, { url: 'b', lang: 'spa' }, { url: 'b', lang: 'spa' }]); assert.deepEqual(p, [{ url: 'b', lang: 'es' }, { url: 'a', lang: 'eng' }]);
 });
 test('carpetas de AllDebrid', () => assert.deepEqual(flatten([{ n: 'd', e: [{ n: 'a.mkv', s: 1, l: 'L' }] }]), [{ name: 'a.mkv', size: 1, link: 'L' }]));
+const { newer } = await import('../web/lib/update.js');
+test('versiones', () => { assert.ok(newer('v1.0.10', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.10')); assert.ok(newer('v1.1.0', '1.0.99')); assert.ok(!newer('beta', '1.0.1')); });

@@ -1,4 +1,4 @@
-import { h, toast, webUrl, size, qr } from './lib/dom.js';
+import { h, toast, webUrl, size, qr, icon } from './lib/dom.js';
 import { native } from './lib/http.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
@@ -6,12 +6,13 @@ import * as ad from './lib/alldebrid.js';
 import * as ext from './lib/addons.js';
 import { play, closePlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
+import * as update from './lib/update.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.play;
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
-const plain = ({ type, id, title, year, poster, background }) => ({ type, id, title, year, poster, background });
-const tabs = [['#/', 'Inicio'], ['#/buscar', 'Buscar'], ['#/lista', 'Mi lista'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes']];
+const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
+const tabs = [['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/buscar', 'Buscar', 'narrow'], ['#/lista', 'Mi lista'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow']];
 let turn = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
 const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', class: cls, onerror: e => e.target.remove() }) : null;
@@ -20,30 +21,114 @@ const busy = text => h('p', { class: 'busy' }, text);
 const link = (href, text, cls) => h('a', { href, class: 'btn ' + (cls || '') }, text);
 const bar = p => p?.dur ? h('span', { class: 'prog' }, h('i', { style: `width:${Math.min(100, p.pos / p.dur * 100)}%` })) : null;
 
-const card = t => h('a', { class: 'card', href: titleHash(t) }, h('span', { class: 'art' }, h('b', {}, t.title), image(t.poster)), h('span', { class: 'cap' }, t.title), h('small', {}, t.year));
+const facts = m => h('p', { class: 'facts' }, [m.type === 'series' ? 'Serie' : m.type === 'movie' ? 'Película' : null, ...(m.genres || []), m.year, m.runtime].filter(Boolean).join('  ·  '), m.age ? h('span', { class: 'age' }, m.age) : null, m.rating ? h('span', { class: 'star' }, '★ ' + m.rating) : null);
+const logo = m => webUrl(m.logo) ? h('img', { class: 'logo', src: m.logo, alt: m.title, onerror: e => e.target.replaceWith(m.title) }) : m.title;
+
+function card(t) {
+  const a = h('a', { class: 'card', href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, image(t.thumb || t.background || t.poster), h('b', {}, t.title)));
+  a.item = t; return a;
+}
 const shelf = (name, kids) => h('section', { class: 'shelf' }, h('h2', {}, name), h('div', { class: 'row' }, kids));
 
+// Cada fila pide sus datos cuando está cerca de verse.
+const near = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { near.unobserve(e.target); e.target.load(); } }), { rootMargin: '1200px' });
 function lazyShelf(name, load, mine) {
   const s = shelf(name, busy('Cargando…'));
-  load().then(items => { if (mine !== turn) return; items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(card)) : s.remove(); })
+  s.load = () => load().then(items => { if (mine !== turn) return; items.length ? s.lastChild.replaceChildren(...items.slice(0, 30).map(card)) : s.remove(); })
     .catch(e => { if (mine === turn) s.lastChild.replaceChildren(busy(e.message)); });
+  near.observe(s);
   return s;
 }
 function resumeCard(x) {
-  const s = h('div', { class: 'resume' }, h('button', { class: 'card wide', onclick: () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash) },
-    h('span', { class: 'art' }, h('b', {}, x.title), image(x.background || x.poster), bar(x)), h('span', { class: 'cap' }, x.title), h('small', {}, x.sub || 'AllDebrid')),
-    h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar'));
+  const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
+  const b = h('button', { class: 'card', 'data-spot': true, onclick: () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash) }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
+  b.item = x;
+  const s = h('div', { class: 'resume' }, b, h('div', { class: 'under' }, h('small', {}, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')),
+    h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar')));
   return s;
 }
 
+// ---------- fondo a pantalla completa del título enfocado con el mando ----------
+const stage = document.getElementById('stage'), spot = document.getElementById('spot');
+let spotFor = null, spotTimer;
+function backdrop(src) {
+  const old = [...stage.children];
+  if (!webUrl(src)) return stage.replaceChildren();
+  const i = h('img', { src, alt: '', onload: () => { i.classList.add('on'); setTimeout(() => old.forEach(o => o.remove()), 400); }, onerror: () => i.remove() });
+  stage.append(i);
+}
+function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting'); stage.replaceChildren(); spot.replaceChildren(); document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
+nav.on.focus = el => {
+  const s = el.closest('.shelf'), t = el.item;
+  if (!s || !s.parentElement.matches('#view.rows') || innerWidth < 900) { if (spotFor) clearSpot(); return false; }
+  const row = s.querySelector('.row'), pad = parseFloat(getComputedStyle(row).paddingLeft), box = el.closest('.resume') || el;
+  row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - pad, behavior: 'smooth' });
+  scrollTo({ top: scrollY + s.getBoundingClientRect().top - innerHeight * .58, behavior: 'smooth' });
+  for (const e of view.children) e.classList.toggle('past', !!(e.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING));
+  document.body.classList.add('spotting');
+  if (!t || t === spotFor) return true;
+  spotFor = t; clearTimeout(spotTimer);
+  const draw = m => spot.replaceChildren(h('h2', {}, logo(m)), t.adLink ? '' : facts(m), h('p', { class: 'plot' }, m.overview));
+  draw(t);
+  spotTimer = setTimeout(async () => {
+    backdrop(t.background || t.poster);
+    if (!store.secret('tmdb') || !String(t.id).startsWith('tmdb:')) return;
+    const m = await tmdb.meta(t.type, t.id).catch(() => null);
+    if (m && spotFor === t) draw(m);
+  }, 220);
+  return true;
+};
+addEventListener('pointerdown', () => { if (spotFor) clearSpot(); });
+addEventListener('wheel', () => { if (spotFor) clearSpot(); }, { passive: true });
+
+// ---------- portada ----------
+let heroTimer;
+function hero(load, mine) {
+  const box = h('section', { class: 'hero', 'aria-label': 'Destacados' }), again = () => { clearTimeout(heroTimer); heroTimer = setTimeout(() => { if (mine !== turn) return; if (!spotFor && !document.hidden && !document.querySelector('.overlay')) step(1); else again(); }, 10000); };
+  let items = [], at = 0;
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  function step(d) { at = (at + d + items.length) % items.length; draw(); }
+  box.step = step;
+  function draw() {
+    const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
+    const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'check' : 'plus'), 'Mi lista'); toast(on ? 'Añadida a tu lista.' : 'Quitada de tu lista.'); } }, icon(store.inList(t.id) ? 'check' : 'plus'), 'Mi lista');
+    const name = h('h1', {}, t.title), line = h('div', {}, facts(t));
+    box.replaceChildren(image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
+      h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
+    if (held >= 0) box.querySelectorAll('.actions>*')[held]?.focus({ preventScroll: true });
+    tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
+    if (!still) again();
+  }
+  load().then(l => { if (mine !== turn) return; items = l.filter(x => x.background && x.overview).slice(0, 5); items.length ? draw() : box.remove(); }, () => box.remove());
+  return box;
+}
+nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(key)) return false; b.step(key === 'ArrowRight' ? 1 : -1); return true; };
+
 // ---------- pantallas ----------
-function home(mine) {
-  const watching = store.watching(), rows = [...(store.secret('tmdb') ? tmdb.rows() : []), ...ext.rows()];
+const cats = (type, list, extra = []) => h('nav', { class: 'cats', 'aria-label': 'Categorías' }, extra, list.map(([id, name]) => h('a', { href: `#/genero/${type}/${id}/${enc(name)}` }, name)));
+function browse(mine, type) {
+  const on = !!store.secret('tmdb'), watching = type ? [] : store.watching(), rows = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...ext.rows(type)];
+  view.classList.add('rows');
   view.replaceChildren(...[
+    on && hero(() => tmdb.trending(type), mine),
+    on && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
     watching.length && shelf('Seguir viendo', watching.map(resumeCard)),
     !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
   ].filter(Boolean));
+}
+const home = mine => browse(mine);
+async function genrePage(mine, type, id, name) {
+  const grid = h('div', { class: 'grid' }), more = h('button', { onclick: () => load() }, 'Cargar más');
+  let page = 0;
+  async function load() {
+    more.disabled = true;
+    try { const l = await tmdb.genre(type, id, ++page); if (mine !== turn) return; grid.append(...l.map(card)); if (l.length < 20) more.remove(); }
+    catch (e) { page--; toast(e.message); }
+    more.disabled = false;
+  }
+  view.replaceChildren(h('h1', {}, name || 'Categoría'), cats(type, tmdb.GENRES[type] || []), grid, h('div', {}, more));
+  await load();
 }
 
 function search(mine, q = '') {
@@ -73,12 +158,23 @@ async function detail(mine, type, id, vid) {
   if (mine !== turn) return;
   if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
-  const star = h('button', { onclick: () => { star.textContent = store.toggleList(saved) ? 'Quitar de mi lista' : 'Añadir a mi lista'; } }, store.inList(id) ? 'Quitar de mi lista' : 'Añadir a mi lista');
-  const body = h('div', { class: 'stack' });
+  const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastEpisode(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done ? p : null;
+  const jump = el => () => { const f = el().querySelector('button,a'); el().scrollIntoView({ behavior: 'smooth', block: 'start' }); f?.focus({ preventScroll: true }); };
+  const star = h('button', { onclick: () => mark(store.toggleList(saved)) }), mark = on => star.replaceChildren(icon(on ? 'check' : 'plus'), on ? 'Quitar de mi lista' : 'Añadir a mi lista'); mark(store.inList(id));
+  const ep1 = m.seasons && half && /^T\d+ E\d+/.exec(half.sub || '')?.[0];
+  const similar = m.similar?.length ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
+  const menu = h('div', { class: 'menu' },
+    ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : h('button', { onclick: jump(() => body) }, icon(m.seasons ? 'list' : 'play'), m.seasons ? 'Episodios' : half ? 'Seguir viendo' : 'Ver'),
+    ep1 ? h('button', { onclick: jump(() => body) }, icon('list'), 'Episodios') : null,
+    half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume?.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Desde el inicio') : null,
+    star,
+    m.trailer ? h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer' }, icon('film'), 'Tráiler') : null,
+    similar ? h('button', { onclick: jump(() => similar) }, icon('grid'), 'Similares') : null);
+  const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'),
-    h('div', { class: 'head' }, h('h1', {}, m.title),
-      h('p', { class: 'facts' }, [m.year, m.runtime, m.rating && '★ ' + m.rating, ...(m.genres || [])].filter(Boolean).join('  ·  ')),
-      h('p', {}, m.overview), h('div', { class: 'actions' }, star)), body));
+    h('div', { class: 'head' }, h('h1', {}, logo(m)), facts(m), vid ? null : [h('p', {}, m.overview),
+      m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null, resume, menu]), body, vid ? null : similar));
+  if (tv && !vid) menu.firstChild.focus({ preventScroll: true });
   if (!m.seasons) return sources(mine, body, saved, m.streamId, '');
 
   if (vid) {
@@ -225,6 +321,8 @@ function settings(mine) {
     ? [h('p', {}, 'Conectado.'), h('button', { onclick: async () => { await store.setSecret('tmdb', ''); again(); } }, 'Quitar clave')]
     : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: se pide en themoviedb.org, en Ajustes, API.'),
       form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
+  const news = h('section', {}, h('h2', {}, 'Versión'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
+    native?.version ? h('button', { onclick: async e => { e.target.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } e.target.disabled = false; } }, 'Buscar actualizaciones') : null);
   view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'settings' },
     native?.setupStart ? h('section', {}, h('h2', {}, 'Desde el móvil'), h('p', {}, 'Escanea un código QR y pega ahí tus addons y claves, sin escribir con el mando.'), link('#/movil', 'Mostrar código QR', 'main')) : null,
     h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
@@ -232,22 +330,25 @@ function settings(mine) {
       ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
         h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); again(); } }, 'Quitar')))),
     h('section', {}, h('h2', {}, 'AllDebrid'), adBox),
-    h('section', {}, h('h2', {}, 'TMDB'), tm),
+    h('section', {}, h('h2', {}, 'TMDB'), tm), news,
     h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.'),
     h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB.')));
 }
 
 // ---------- navegación ----------
 function route() {
-  closePlayer(); native?.setupStop?.();
+  closePlayer(); native?.setupStop?.(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows');
   const mine = ++turn, [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
-  document.getElementById('nav').replaceChildren(...tabs.map(([href, t]) => h('a', { href, 'aria-current': href === '#/' + p ? 'page' : null }, t)));
+  const now = href => href === '#/' + p ? 'page' : null;
+  document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
+    h('div', { class: 'tabs' }, tabs.map(([href, t, c]) => h('a', { href, class: c, 'aria-current': now(href) }, t))));
+  document.getElementById('side').replaceChildren(h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': now('#/ajustes') }, icon('gear')));
   scrollTo(0, 0);
-  const run = { '': home, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (closePlayer()) return true; if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
-addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer(); });
+globalThis.__back = () => { if (closePlayer() || update.close()) return true; if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closePlayer() || update.close(); });
 
 if (tv) document.documentElement.classList.add('tv');
 store.openVault().then(() => {
@@ -255,5 +356,6 @@ store.openVault().then(() => {
   addEventListener('hashchange', route);
   route();
   window.__nemoReady = true;
+  update.start();
 });
 if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

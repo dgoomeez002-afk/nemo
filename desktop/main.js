@@ -1,4 +1,6 @@
 import { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +28,35 @@ ipcMain.handle('open', async (e, { url, title }) => {
   return shell.openPath(f);
 });
 
+// Actualización: descarga el .exe de Releases, comprueba su huella, lo pone en el sitio del actual y reinicia.
+const REPO = 'dgoomeez002-afk/nemo', EXE = process.env.PORTABLE_EXECUTABLE_FILE, OLD = EXE && EXE + '.anterior';
+let updating = false;
+ipcMain.handle('update', async (e, tag) => {
+  mine(e); if (updating) return;
+  const say = (pct, error = null) => { if (!e.sender.isDestroyed()) e.sender.send('update', pct, error); };
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) return say(0, 'Versión no válida.');
+  if (!EXE) { shell.openExternal(`https://github.com/${REPO}/releases/latest`); return say(0, 'Descárgala desde la página que se ha abierto.'); }
+  updating = true; const next = EXE + '.nueva'; let moved = false;
+  try {
+    const info = await (await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`)).json(), asset = info.assets.find(a => a.name === 'Nemo-PC.exe');
+    if (!/^sha256:[0-9a-f]{64}$/.test(asset?.digest || '')) throw new Error('sin huella');
+    const r = await net.fetch(`https://github.com/${REPO}/releases/download/${tag}/Nemo-PC.exe`); if (!r.ok) throw new Error('descarga');
+    const f = await fs.open(next, 'w'), sum = createHash('sha256'); let done = 0, last = -1;
+    try { for await (const c of r.body) { await f.writeFile(c); sum.update(c); done += c.length; const p = Math.floor(done * 99 / asset.size); if (p !== last) say(last = p); } } finally { await f.close(); }
+    if ('sha256:' + sum.digest('hex') !== asset.digest) throw new Error('huella');
+    await fs.rm(OLD, { force: true }); await fs.rename(EXE, OLD); moved = true; await fs.rename(next, EXE); moved = false;
+    app.releaseSingleInstanceLock();
+    const env = { ...process.env }; for (const k of Object.keys(env)) if (k.startsWith('PORTABLE_EXECUTABLE')) delete env[k];
+    spawn(EXE, [], { detached: true, stdio: 'ignore', env }).unref(); app.quit();
+  } catch {
+    if (moved) await fs.rename(OLD, EXE).catch(() => {});
+    await fs.rm(next, { force: true }).catch(() => {}); updating = false;
+    say(0, 'No se ha podido actualizar. Comprueba la conexión, o descarga la versión nueva desde GitHub.');
+  }
+});
+
 app.whenReady().then(async () => {
+  if (OLD) setTimeout(() => fs.rm(OLD, { force: true }).catch(() => {}), 15000);
   protocol.handle('nemo', req => {
     const f = path.normalize(path.join(WEB, decodeURIComponent(new URL(req.url).pathname)));
     if (!f.startsWith(WEB + path.sep)) return new Response('', { status: 404 });
@@ -34,7 +64,7 @@ app.whenReady().then(async () => {
   });
   Menu.setApplicationMenu(null);
   const w = new BrowserWindow({ width: 1280, height: 800, minWidth: 420, minHeight: 500, backgroundColor: '#08191f', show: !smoke, autoHideMenuBar: true, icon: path.join(WEB, 'icons/512.png'),
-    webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, additionalArguments: ['--nemo-version=' + app.getVersion()], sandbox: true, nodeIntegration: false } });
   w.webContents.setWindowOpenHandler(({ url }) => { if (isWeb(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('nemo://app/')) e.preventDefault(); });
   w.webContents.session.setPermissionRequestHandler((_, perm, ok) => ok(['fullscreen', 'clipboard-sanitized-write'].includes(perm)));
@@ -42,7 +72,7 @@ app.whenReady().then(async () => {
   await w.loadURL('nemo://app/index.html');
   if (smoke) {
     await new Promise(r => setTimeout(r, 3000));
-    const s = await w.webContents.executeJavaScript('({ready:!!window.__nemoReady, bridge:!!window.NemoNative, secure:isSecureContext, text:document.body.innerText})');
+    const s = await w.webContents.executeJavaScript('({ready:!!window.__nemoReady, bridge:!!window.NemoNative, secure:isSecureContext, version:NemoNative.version(), text:document.body.innerText})');
     console.log(JSON.stringify(s)); app.exit(s.ready && s.bridge && s.secure ? 0 : 1);
   }
 });

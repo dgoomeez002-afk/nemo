@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private final ExecutorService pool = Executors.newFixedThreadPool(8);
     private WebView web;
     private SetupServer setup;
+    private Updater updater;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
@@ -56,6 +57,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        updater = new Updater(this, (percent, error) -> js("__update(" + percent + "," + (error == null ? "null" : JSONObject.quote(error)) + ")"));
         web.addJavascriptInterface(new Bridge(), "NemoNative");
         setContentView(web);
         web.loadUrl("https://" + HOST + "/index.html");
@@ -89,6 +91,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         closeSetup();
+        updater.close();
         pool.shutdownNow();
         web.destroy();
         web = null;
@@ -96,6 +99,8 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
+        @JavascriptInterface public void update(String tag) { pool.execute(() -> updater.run(tag)); }
         /** Abre la página para el móvil y devuelve su dirección, o "" si no hay red local. */
         @JavascriptInterface public String setupStart() {
             synchronized (MainActivity.this) {

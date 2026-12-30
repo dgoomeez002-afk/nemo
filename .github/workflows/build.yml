@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: nemo, cancel-in-progress: true }
+concurrency: { group: "nemo-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   pruebas:
     runs-on: ubuntu-latest
@@ -30,10 +30,12 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nemo.p12"
             export NEMO_KEYSTORE="$RUNNER_TEMP/nemo.p12"
           else
-            echo "::warning::Sin firma propia: para actualizar habrá que desinstalar la versión anterior."
+            if [ "$GITHUB_REF" = refs/heads/main ]; then echo "::error::Faltan los secretos de la firma. Mira «Firma del APK» en el README."; exit 1; fi
+            echo "::warning::Compilación de prueba, sin la firma de Nemo."
           fi
           gradle -p android :app:assembleRelease --no-daemon --stacktrace
           cp android/app/build/outputs/apk/release/app-release.apk Nemo-AndroidTV.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner" verify --print-certs Nemo-AndroidTV.apk | grep SHA-256
       - uses: actions/upload-artifact@v4
         with: { name: android, path: Nemo-AndroidTV.apk, if-no-files-found: error }
   pc:
@@ -45,6 +47,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci
+      - run: npm version 1.0.${{ github.run_number }} --no-git-tag-version --allow-same-version
       - name: Comprobar que arranca
         run: npm run smoke
       - run: npm run dist
@@ -52,6 +55,7 @@ jobs:
         with: { name: pc, path: desktop/dist/Nemo-PC.exe, if-no-files-found: error }
   publicar:
     needs: [android, pc]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

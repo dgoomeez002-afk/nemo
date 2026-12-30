@@ -8,8 +8,9 @@ android {
         minSdk 21
         targetSdk 34
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-        versionName '1.0.0'
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
     }
+    buildFeatures { buildConfig true }
     // La interfaz es la misma carpeta web que usan el PC y el iPhone.
     sourceSets { main { assets.srcDirs = ['src/main/assets', '../../web'] } }
     signingConfigs {

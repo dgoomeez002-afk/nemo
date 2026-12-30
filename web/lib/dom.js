@@ -18,6 +18,18 @@ export function qr(text) {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
   return c;
 }
+const ICONS = {
+  search: 'M10.5 3a7.5 7.5 0 1 0 4.6 13.4l5 5 1.5-1.5-5-5A7.5 7.5 0 0 0 10.5 3zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z',
+  gear: 'M10 2h4l.6 2.7 1.7.7L18.7 4l2.8 2.8-1.4 2.4.7 1.7L23 11.5v1l-2.2.6-.7 1.7 1.4 2.4-2.8 2.8-2.4-1.4-1.7.7L14 22h-4l-.6-2.7-1.7-.7L5.3 20l-2.8-2.8 1.4-2.4-.7-1.7L1 12.5v-1l2.2-.6.7-1.7L2.5 6.8 5.3 4l2.4 1.4 1.7-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
+  play: 'M7 4v16l13-8z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', check: 'M9 17.2 4.3 12.5l-1.5 1.5L9 20.2 21.2 8l-1.5-1.5z',
+  list: 'M3 5h2v2H3zm4 0h14v2H7zM3 11h2v2H3zm4 0h14v2H7zM3 17h2v2H3zm4 0h14v2H7z', film: 'M3 5h18v14H3zm7 3.5v7l6-3.5z',
+  grid: 'M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z', restart: 'M12 5V1L6.5 6 12 11V7a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 12 5z',
+};
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ic'); p.setAttribute('d', ICONS[name]); p.setAttribute('fill-rule', 'evenodd'); s.append(p);
+  return s;
+}
 let timer;
 export function toast(msg) {
   const t = document.getElementById('toast');

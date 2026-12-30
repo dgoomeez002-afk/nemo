@@ -1,9 +1,11 @@
 // Mando de TV y teclado: las flechas llevan el foco al elemento más cercano en esa dirección.
 import { native } from './http.js';
-const SEL = 'a[href]:not([tabindex="-1"]),button:not([disabled]),input,select';
+const SEL = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input,select';
 const DIR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const all = () => [...(document.querySelector('.overlay') || document).querySelectorAll(SEL)].filter(e => e.getClientRects().length);
 
+// on.focus(el) puede encargarse del desplazamiento; on.edge(tecla, el) actúa cuando no hay nada más allá.
+export const on = {};
 export function move(key) {
   const [dx, dy] = DIR[key], cur = document.activeElement, els = all();
   if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
@@ -22,8 +24,9 @@ export function move(key) {
     const s = Math.max(0, main) * (dx ? 1 : 3) + cross;
     if (s < score) { score = s; best = e; }
   }
-  if (!best) return false;
+  if (!best) return !!on.edge?.(key, cur);
   best.focus({ preventScroll: true });
+  if (on.focus?.(best)) return true;
   best.scrollIntoView({ block: best.closest('#bar') ? 'nearest' : 'center', inline: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   return true;
 }

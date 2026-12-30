@@ -35,7 +35,7 @@ Las claves se guardan cifradas en cada dispositivo. No las subas nunca a este re
 
 ## Firma del APK
 
-Para poder actualizar sin desinstalar, el repositorio necesita dos secretos: `NEMO_KEYSTORE_B64` (almacén PKCS12 en base64, alias `nemo`) y `NEMO_KEYSTORE_PASSWORD`.
+Nemo avisa cuando hay una versión nueva en Releases y se actualiza desde la propia app. Android solo lo permite si todas las versiones llevan la misma firma, así que el repositorio necesita dos secretos: `NEMO_KEYSTORE_B64` (almacén PKCS12 en base64, alias `nemo`) y `NEMO_KEYSTORE_PASSWORD`.
 
 ## Desarrollo
 

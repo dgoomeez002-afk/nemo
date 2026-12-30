@@ -63,3 +63,7 @@ export function saveProgress(key, info, pos, dur) {
 }
 export function dropProgress(key) { const a = read('nemo.progress', {}); delete a[key]; write('nemo.progress', a); }
 export const watching = () => Object.values(read('nemo.progress', {})).filter(x => !x.done).sort((a, b) => b.at - a.at).slice(0, 20);
+// Último título del catálogo que se ha visto, para recomendar, y último episodio a medias de una serie.
+const recent = () => Object.values(read('nemo.progress', {})).sort((a, b) => b.at - a.at);
+export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));
+export const lastEpisode = id => recent().find(x => x.id === id && !x.done);

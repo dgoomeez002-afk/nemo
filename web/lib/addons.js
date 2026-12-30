@@ -36,9 +36,9 @@ const get = async (a, ...p) => { const { status, data } = await json(base(a.url)
 
 const extras = c => (c.extra || []).concat((c.extraSupported || []).map(name => ({ name, isRequired: (c.extraRequired || []).includes(name) })));
 const item = m => ({ type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
-const row = (test, extra) => addons().flatMap(a => a.manifest.catalogs.filter(c => test(extras(c))).map(c =>
+const row = (test, extra, type) => addons().flatMap(a => a.manifest.catalogs.filter(c => (!type || c.type === type) && test(extras(c))).map(c =>
   [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async () => ((await get(a, 'catalog', c.type, c.id, extra)).metas || []).map(item)]));
-export const rows = () => row(x => !x.some(e => e.isRequired));
+export const rows = type => row(x => !x.some(e => e.isRequired), undefined, type);
 export const searchRows = q => row(x => x.some(e => e.name === 'search') && !x.some(e => e.isRequired && e.name !== 'search'), { search: q });
 
 export async function meta(type, id) {
