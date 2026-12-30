@@ -66,8 +66,54 @@ export function rows(type, seen) {
     ['Series mejor valoradas', () => list('/tv/top_rated', 'series')],
   ].filter(Boolean);
 }
-export const search = q => list('/search/multi', null, { query: q });
+// Con dos páginas se llena la pantalla; mientras se escribe basta con la primera.
+export async function search(q, more) {
+  const l = await Promise.all((more ? [1, 2] : [1]).map(page => list('/search/multi', null, { query: q, page }))), seen = new Set();
+  return l.flat().filter(t => !seen.has(t.type + t.id) && seen.add(t.type + t.id));
+}
 
+// ---------- universos: todo lo de una saga o un estudio ----------
+// Se buscan por su nombre en TMDB. studio: productoras; saga: colecciones de películas; title: títulos que lo contengan. min: edad del perfil infantil.
+export const WORLDS = [
+  { id: 'marvel', name: 'Marvel', studio: ['Marvel Studios'], tv: ['Marvel Studios', 'Marvel Television'], min: 12 }, { id: 'star-wars', name: 'Star Wars', saga: ['Star Wars'], title: ['Star Wars'], tv: ['Lucasfilm Ltd.', 'Lucasfilm'], min: 7 },
+  { id: 'pixar', name: 'Pixar', studio: ['Pixar'], tv: ['Pixar'], min: 7 }, { id: 'disney', name: 'Disney', studio: ['Walt Disney Pictures', 'Walt Disney Animation Studios'], tv: ['Walt Disney Television Animation', 'Disney Television Animation'], min: 7 },
+  { id: 'dc', name: 'DC', studio: ['DC Studios', 'DC Films', 'DC Entertainment'], tv: ['DC Studios', 'DC Entertainment'], min: 12 }, { id: 'harry-potter', name: 'Harry Potter', saga: ['Harry Potter', 'Fantastic Beasts'], title: ['Harry Potter'], min: 7 },
+  { id: 'anillos', name: 'El Señor de los Anillos', saga: ['The Lord of the Rings', 'The Hobbit'], title: ['Lord of the Rings', 'Señor de los Anillos'], min: 12 }, { id: 'jurassic', name: 'Jurassic Park', saga: ['Jurassic Park'], title: ['Jurassic'], min: 12 },
+  { id: 'dreamworks', name: 'DreamWorks', studio: ['DreamWorks Animation'], tv: ['DreamWorks Animation Television', 'DreamWorks Animation'], min: 7 }, { id: 'ghibli', name: 'Studio Ghibli', studio: ['Studio Ghibli'], min: 7 },
+  { id: 'fast', name: 'Fast & Furious', saga: ['The Fast and the Furious'], min: 13 }, { id: 'bond', name: 'James Bond', saga: ['James Bond'], min: 13 }];
+export const worlds = () => WORLDS.filter(w => !kid() || w.min <= kid());
+const plainText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const matches = (results, name, end = '') => { const n = plainText(name), same = results.filter(x => plainText(x.name) === n + end); return (same.length ? same : end ? results.filter(x => plainText(x.name).startsWith(n + ' ')).slice(0, 1) : []).map(x => x.id).slice(0, 5); };
+let places = null;
+const found = () => { if (!places) try { places = JSON.parse(localStorage.getItem('nemo.worlds')) || {}; } catch { places = {}; } return places; };
+const store = () => { try { localStorage.setItem('nemo.worlds', JSON.stringify(places)); } catch { /* sin sitio */ } };
+async function idsOf(kind, names) {
+  const out = [];
+  for (const name of names || []) {
+    const k = kind + ':' + name; let v = found()[k];
+    if (!v || Date.now() - v.at > 30 * 864e5) { v = { at: Date.now(), ids: matches((await api('/search/' + kind, { query: name, language: 'en-US' })).results || [], name, kind === 'collection' ? ' collection' : '') }; places[k] = v; store(); }
+    out.push(...v.ids);
+  }
+  return [...new Set(out)];
+}
+const pages = async (n, f) => (await Promise.all(Array.from({ length: n }, (_, i) => f(i + 1).catch(e => { if (!i) throw e; return []; })))).flat();
+const unique = l => { const seen = new Set(); return l.filter(t => !seen.has(t.type + t.id) && seen.add(t.type + t.id)); };
+export async function world(id, brief) {
+  const w = WORLDS.find(x => x.id === id); if (!w) return null;
+  const studio = async (type, names, n) => { const ids = await idsOf('company', names); return ids.length ? pages(n, page => list('/discover/' + (type === 'series' ? 'tv' : 'movie'), type, { with_companies: ids.join('|'), sort_by: 'popularity.desc', 'vote_count.gte': 10, page })) : []; };
+  const sagas = async () => (await Promise.all((await idsOf('collection', w.saga)).map(async n => (await api('/collection/' + n)).parts || []))).flat().filter(x => x.release_date).sort((a, b) => a.release_date.localeCompare(b.release_date)).map(x => item(x, 'movie'));
+  if (brief) return (w.studio ? await studio('movie', w.studio, 1) : await screen(await sagas())).filter(t => t.background);
+  const named = async () => (await Promise.all((w.title || []).map(async q => ((await api('/search/multi', { query: q })).results || []).filter(x => ['movie', 'tv'].includes(x.media_type) && x.vote_count >= 50 && [x.title, x.name, x.original_title, x.original_name].some(s => plainText(s).includes(plainText(q))))))).flat().map(x => item(x));
+  const [a, b, c, d] = await Promise.all([sagas().then(screen), studio('movie', w.studio, 4), named().then(screen), studio('series', w.tv, 2)]);
+  const all = unique([...a, ...b, ...c, ...d]);
+  return { name: w.name, movies: all.filter(t => t.type === 'movie'), series: all.filter(t => t.type === 'series') };
+}
+// Imagen de fondo de cada universo: la de su película más conocida. Se guarda una semana.
+export async function worldArt(id) {
+  const k = 'art:' + id + ':' + kid(), v = found()[k]; if (v && Date.now() - v.at < 7 * 864e5) return v;
+  const t = (await world(id, true))[0]; if (!t) return null;
+  places[k] = { at: Date.now(), background: t.background, thumb: t.thumb }; store(); return places[k];
+}
 // Último episodio emitido de cada serie, si es de este mes y no se ha abierto.
 const aired = new Map();
 export async function fresh(shows, opened) {

@@ -87,3 +87,8 @@ test('qué fuentes puede abrir cada aparato', () => {
   assert.equal(fit({ url: 'https://x.test/a/Peli%201080p.mkv' }, { apple: true, hevc: true }), 2);
 });
 test('pistas de un MKV', async () => { const l = tracks(new Uint8Array((await import('node:fs')).readFileSync(new URL('./capitulos.mkv', import.meta.url)))); assert.ok(l.length && l.every(t => /^[AV]_/.test(t.codec))); assert.equal(tracks(new Uint8Array(20)), null); });
+const { matches } = await import('../web/lib/tmdb.js');
+test('universos por su nombre', () => {
+  const l = [{ id: 1, name: 'Marvel Studios' }, { id: 2, name: 'Marvel Studios Animation' }, { id: 3, name: 'marvel studios' }]; assert.deepEqual(matches(l, 'Marvel Studios'), [1, 3]); assert.deepEqual(matches(l, 'Pixar'), []);
+  const s = [{ id: 9, name: 'Star Wars: Ewoks Collection' }, { id: 10, name: 'Star Wars Collection' }]; assert.deepEqual(matches(s, 'Star Wars', ' collection'), [10]); assert.deepEqual(matches([{ id: 5, name: 'The Hobbit Trilogy' }], 'The Hobbit', ' collection'), [5]);
+});
