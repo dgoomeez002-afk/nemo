@@ -590,11 +590,14 @@ const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = i
 function scale() {
   const w = store.pref('width', 1440), z = ((tv ? real : 1440) / w).toFixed(4);
   if (native?.zoom) return native.zoom(+z);
-  if (!tv) { document.querySelector('meta[name=viewport]').content = w === 1440 ? 'width=device-width,initial-scale=1,viewport-fit=cover' : `initial-scale=${z},minimum-scale=${z},viewport-fit=cover`; return; }
+  if (!tv) { document.querySelector('meta[name=viewport]').content = w === 1440 ? 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover' : `initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no,viewport-fit=cover`; return; }
   document.querySelector('meta[name=viewport]').content = `width=${w},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no`;
 }
 if (tv) document.documentElement.classList.add('tv');
 if (tv || (sizable && store.pref('width', 1440) !== 1440)) scale();
+// Safari ignora user-scalable=no: el pellizco se para aquí. El tamaño se elige en Ajustes.
+for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 theme();
 store.openVault().then(() => {
   nav.start();

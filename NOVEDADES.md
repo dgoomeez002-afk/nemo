@@ -1,1 +1,3 @@
-- En el móvil, al buscar, los resultados salen en dos columnas de carátulas, uno debajo de otro.
+- En el móvil, los apartados de Ajustes se ven todos a la vez, sin deslizar.
+- En el móvil ya no se hace zoom con los dedos. El tamaño se elige en Ajustes › Personalización.
+- En el móvil, los resultados de búsqueda salen en dos columnas de carátulas.
