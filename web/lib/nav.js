@@ -26,7 +26,7 @@ export function move(key) {
     if (s < score) { score = s; best = e; }
   }
   if (!best && dx) { // en la ficha, izquierda y derecha cambian de columna aunque no estén a la misma altura
-    const duo = cur.closest('.duo'), mid = (a.top + a.bottom) / 2;
+    const duo = cur.closest('.duo,.prefs'), mid = (a.top + a.bottom) / 2;
     for (const e of duo ? els : []) {
       const b = e.getBoundingClientRect(); if (!duo.contains(e) || (dx > 0 ? b.left < a.right : b.right > a.left)) continue;
       const s = Math.abs((b.top + b.bottom) / 2 - mid) + Math.abs(b.left - a.left) * .01; if (s < score) { score = s; best = e; }
@@ -39,14 +39,14 @@ export function move(key) {
   return true;
 }
 // En la tele un campo solo se edita al pulsar OK encima: pasar por él no abre el teclado.
-export const guard = root => { if (native?.keyboard) root.querySelectorAll('input:not([readonly])').forEach(i => { if (i !== document.activeElement) i.readOnly = true; }); };
+export const guard = root => { if (native?.keyboard) root.querySelectorAll('input:not([readonly]):not([type=range]):not([type=color])').forEach(i => { if (i !== document.activeElement) i.readOnly = true; }); };
 export function start() {
   if (native?.keyboard) { new MutationObserver(() => guard(document)).observe(document.body, { childList: true, subtree: true }); guard(document); }
   document.addEventListener('keydown', e => {
-    const el = document.activeElement, text = el?.matches('input');
+    const el = document.activeElement, text = el?.matches('input:not([type=range]):not([type=color])');
     if (e.target.closest?.('video')) return;
     if (e.key in DIR && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      if (el?.matches('select') || (text && !el.readOnly && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return;
+      if (el?.matches('select') || (el?.matches('[type=range]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || (text && !el.readOnly && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return;
       if (move(e.key)) e.preventDefault();
     } else if (e.key === 'Enter' && text && native?.keyboard && el.readOnly) {
       e.preventDefault(); el.readOnly = false; el.blur(); el.focus(); native.keyboard();

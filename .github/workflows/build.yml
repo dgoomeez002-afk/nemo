@@ -59,10 +59,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { merge-multiple: true }
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
+          printf '%s\n\n---\n\nAndroid TV: Nemo-AndroidTV.apk. Windows: Nemo-PC.exe (no se instala, se abre directamente).\n' "$(cat NOVEDADES.md)" > notas.md
           gh release create "v1.0.${{ github.run_number }}" Nemo-AndroidTV.apk Nemo-PC.exe --target "$GITHUB_SHA" \
             --title "Nemo 1.0.${{ github.run_number }}" \
-            --notes "Android TV: Nemo-AndroidTV.apk. Windows: Nemo-PC.exe (no se instala, se abre directamente)."
+            --notes-file notas.md

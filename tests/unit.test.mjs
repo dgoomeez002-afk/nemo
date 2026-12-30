@@ -31,3 +31,12 @@ test('calidad', () => {
 });
 const { parse } = await import('../web/lib/skip.js');
 test('introducciones', () => assert.deepEqual(parse({ intro: { start_sec: 3, end_sec: 60 }, recap: null }), [{ label: 'Saltar introducción', start: 3, end: 60 }]));
+const { palette, hsl, hex, contrast } = await import('../web/lib/color.js');
+test('colores propios legibles', () => {
+  assert.deepEqual(hsl('#ff0000'), [0, 100, 50]); assert.equal(hex(0, 100, 50), '#ff0000');
+  const v = c => c.startsWith('#') ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c.split(',').map(Number);
+  for (const c of ['#000000', '#ffffff', '#0000ff', '#ff0000', '#00ff00', '#7f3fbf', '#ffee00']) { const p = palette(c);
+    for (const [a, b] of [['--brass', '--raise'], ['--brass', '--deep'], ['--on', '--brass'], ['--soft', '--raise']]) assert.ok(contrast(v(p[a]), v(p[b])) >= 4.5, `${c} ${a}/${b} ${contrast(v(p[a]), v(p[b]))}`); }
+});
+const { lines } = await import('../web/lib/update.js');
+test('novedades', () => assert.deepEqual(lines('Novedades\n- **Uno**\n\n---\n\nAndroid'), [[false, 'Novedades'], [true, 'Uno']]));

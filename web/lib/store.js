@@ -69,3 +69,4 @@ export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'
 export const lastEpisode = id => recent().find(x => x.id === id && !x.done);
 export const pref = (k, d) => read('nemo.prefs', {})[k] ?? d;
 export const setPref = (k, v) => write('nemo.prefs', { ...read('nemo.prefs', {}), [k]: v });
+export const lastOf = id => recent().find(x => x.id === id);

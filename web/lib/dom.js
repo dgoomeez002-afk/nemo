@@ -8,6 +8,7 @@ export function h(tag, props = {}, ...kids) {
     else if (k === 'value') el.value = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
+  if (tag === 'input' && globalThis.NemoNative?.keyboard && !['range', 'color'].includes(props?.type)) el.readOnly = true;
   el.append(...kids.flat(9).filter(x => x != null && x !== false && x !== ''));
   return el;
 }

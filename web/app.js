@@ -9,6 +9,7 @@ import * as nav from './lib/nav.js';
 import { segments } from './lib/skip.js';
 import { quality } from './lib/quality.js';
 import { visible, remember, opens } from './lib/available.js';
+import { palette, hsl, hex } from './lib/color.js';
 import * as update from './lib/update.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.play;
@@ -16,7 +17,7 @@ const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
 const tabs = [['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/buscar', 'Buscar', 'narrow'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow']];
-let turn = 0; // descarta respuestas de una pantalla que ya se ha cerrado
+let turn = 0, unique = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
 const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', class: cls, onerror: e => e.target.remove() }) : null;
 const note = (title, text, ...actions) => h('div', { class: 'note' }, h('h2', {}, title), h('p', {}, text), actions.length ? h('div', { class: 'actions' }, actions) : null);
@@ -55,6 +56,8 @@ function resumeCard(x) {
     tv ? null : h('button', { class: 'drop', 'aria-label': 'Quitar ' + x.title + ' de Seguir viendo', onclick: () => { store.dropProgress(x.key); s.remove(); } }, 'Quitar')));
   return s;
 }
+
+const resumeShelf = l => { const s = shelf('Seguir viendo', l.map(resumeCard)); s.classList.add('watching'); return s; };
 
 // ---------- fondo a pantalla completa del título enfocado con el mando ----------
 const stage = document.getElementById('stage'), spot = document.getElementById('spot');
@@ -106,6 +109,11 @@ addEventListener('wheel', () => { if (spotFor) clearSpot(); }, { passive: true }
 
 // Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
 nav.on.step = (key, el) => {
+  const panel = key === 'ArrowLeft' && el.closest?.('.panel');
+  if (panel && !el.matches('input:not([readonly])')) { // desde un apartado de Ajustes se vuelve a su nombre, no al que quede más cerca
+    const a = el.getBoundingClientRect(), side = [...panel.querySelectorAll('a[href],button,input')].some(x => { const b = x.getBoundingClientRect(); return b.width && b.right <= a.left + 4 && b.top < a.bottom && b.bottom > a.top; });
+    if (!side) { document.querySelector('.parts [aria-pressed=true]').focus(); return true; }
+  }
   if (!tv || !['ArrowUp', 'ArrowDown'].includes(key) || !view.matches('.rows') || document.querySelector('.overlay')) return false;
   const can = e => [...e.querySelectorAll('a[href]:not([tabindex="-1"]),button:not([tabindex="-1"])')].filter(x => x.getClientRects().length);
   const all = [document.getElementById('bar'), ...view.children].filter(e => can(e).length), at = all.findIndex(e => e.contains(el));
@@ -116,22 +124,19 @@ nav.on.step = (key, el) => {
   if (!nav.on.focus(to)) to.scrollIntoView({ block: 'center', behavior: 'smooth' });
   return true;
 };
-// La barra se esconde al bajar y vuelve al subir.
-let lastY = 0;
-addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - lastY) < 6) return; document.body.classList.toggle('down', y > lastY && y > 60); lastY = y; }, { passive: true });
 function toTop() {
-  clearSpot(); scrollTo({ top: 0, behavior: 'smooth' }); document.body.classList.remove('down');
+  clearSpot(); scrollTo({ top: 0, behavior: 'smooth' });
   (view.querySelector('.hero a') || document.querySelector('#nav [aria-current]'))?.focus({ preventScroll: true }); view.querySelector('.hero')?.paint?.();
 }
 
 // ---------- portada ----------
 let heroTimer;
-function hero(load, mine) {
+function hero(load, mine, type) {
   const box = h('section', { class: 'hero', 'aria-label': 'Destacados' }), again = () => { clearTimeout(heroTimer); heroTimer = setTimeout(() => { if (mine !== turn) return; if (!spotFor && !document.hidden && !document.querySelector('.overlay')) step(1); else again(); }, 10000); };
   let items = [], at = 0;
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   function step(d) { at = (at + d + items.length) % items.length; draw(); }
-  box.step = step; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
+  box.step = step; box.wake = () => { if (!items.length) return; box.paint(); if (!still) again(); }; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
   function draw() {
     const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
     const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); toast(on ? 'Añadida a favoritos.' : 'Quitada de favoritos.'); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
@@ -139,7 +144,7 @@ function hero(load, mine) {
     box.replaceChildren(tv ? '' : image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
       h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
     box.paint();
-    if (tv && (document.activeElement === document.body || !document.activeElement)) box.querySelector('.actions>*').focus({ preventScroll: true });
+    if (tv && !type && (document.activeElement === document.body || !document.activeElement)) box.querySelector('.actions>*').focus({ preventScroll: true });
     if (held >= 0) box.querySelectorAll('.actions>*')[held]?.focus({ preventScroll: true });
     tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
     if (!still) again();
@@ -157,9 +162,9 @@ function browse(mine, type) {
   const on = !!store.secret('tmdb'), watching = type ? [] : store.watching(), rows = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...ext.rows(type)];
   view.classList.add('rows');
   view.replaceChildren(...[
-    on && hero(() => tmdb.trending(type), mine),
+    on && hero(() => tmdb.trending(type), mine, type),
     on && !tv && cats(type || 'movie', tmdb.GENRES[type || 'movie'], type ? [] : [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')]),
-    watching.length && shelf('Seguir viendo', watching.map(resumeCard)),
+    watching.length && resumeShelf(watching),
     !rows.length && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
     on && tv && cats(type || 'movie', tmdb.GENRES[type || 'movie']),
@@ -192,7 +197,7 @@ function search(mine, q = '') {
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search' });
   const out = h('div', { class: 'stack' });
   view.replaceChildren(h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) go('#/buscar/' + enc(v)); } }, input, h('button', { class: 'main' }, 'Buscar')), out);
-  if (!q) { if (innerWidth > 900) input.focus({ preventScroll: true }); return ideas(mine, out); }
+  if (!q) { if (!tv && innerWidth > 900) input.focus({ preventScroll: true }); return ideas(mine, out); }
   const rows = [...(store.secret('tmdb') ? [['TMDB', () => tmdb.search(q)]] : []), ...ext.searchRows(q)];
   if (!rows.length) return out.append(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
   let left = rows.length, found = 0;
@@ -259,7 +264,8 @@ async function detail(mine, type, id, vid) {
     } catch (e) { if (me === pick) eps.replaceChildren(busy(e.message)); }
   }
   body.append(h('div', { class: 'chips' }, chips), eps);
-  season(m.seasons[0].n);
+  const latest = Number(/^T(\d+) E/.exec(store.lastOf(id)?.sub || '')?.[1] ?? NaN);
+  season((m.seasons.find(x => x.n === latest) || m.seasons[0]).n);
 }
 
 function sources(mine, body, t, vid, sub) {
@@ -376,12 +382,34 @@ function phone(mine) {
 const THEMES = [['', 'Océano'], ['azul', 'Azul'], ['rojo', 'Rojo'], ['morado', 'Morado'], ['verde', 'Verde'], ['rosa', 'Rosa'], ['negro', 'Negro']];
 function theme() {
   const root = document.documentElement, id = store.pref('theme', '');
-  id ? root.dataset.theme = id : delete root.dataset.theme;
+  for (const k of ['--deep', '--raise', '--line', '--soft', '--glow', '--brass', '--on']) root.style.removeProperty(k);
+  if (/^#[0-9a-f]{6}$/i.test(id)) { root.dataset.theme = 'propio'; for (const [k, v] of Object.entries(palette(id))) root.style.setProperty(k, v); }
+  else id ? root.dataset.theme = id : delete root.dataset.theme;
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--glow').trim();
 }
 
-function settings(mine) {
-  const again = () => mine === turn && settings(mine);
+// Colores listos, paleta y ajuste fino. En la tele se mueve con izquierda y derecha.
+function colorPicker() {
+  const now = () => store.pref('theme', ''), own = () => now().startsWith('#') ? now() : null;
+  const presets = h('div', { class: 'swatches' }, THEMES.map(([id, name]) => h('button', { 'data-id': id, onclick: () => set(id) }, h('i', { 'data-theme': id || 'oceano' }), name)));
+  const cells = [62, 72, 82].flatMap(l => Array.from({ length: 12 }, (_, i) => hex(i * 30, 85, l)));
+  const grid = h('div', { class: 'palette' }, cells.map(c => h('button', { 'data-id': c, style: 'background:' + c, 'aria-label': 'Color ' + c, onclick: () => set(c) })));
+  const start = hsl(own() || '#eab558'), slide = (name, max, value) => h('input', { type: 'range', min: 0, max, step: max > 100 ? 3 : 2, value, 'aria-label': name, oninput: () => set(hex(+tone.value, +force.value, +light.value), true) });
+  const tone = slide('Tono', 357, start[0]), force = slide('Intensidad', 100, start[1]), light = slide('Claridad', 95, start[2]);
+  const exact = tv ? null : h('input', { type: 'color', value: own() || '#eab558', 'aria-label': 'Elegir color exacto', oninput: e => set(e.target.value) }), code = h('output', {});
+  function set(id, sliding) { store.setPref('theme', id); theme(); if (id.startsWith('#') && !sliding) [tone.value, force.value, light.value] = hsl(id); draw(); }
+  function draw() {
+    for (const b of [...presets.children, ...grid.children]) b.setAttribute('aria-pressed', b.dataset.id === now() ? 'true' : 'false');
+    code.textContent = own() ? 'Color propio: ' + own() : ''; if (exact && own()) exact.value = own();
+    tone.style.background = `linear-gradient(to right,${[0, 60, 120, 180, 240, 300, 357].map(x => hex(x, 85, 62)).join(',')})`;
+    force.style.background = `linear-gradient(to right,${hex(+tone.value, 0, 65)},${hex(+tone.value, 100, 65)})`; light.style.background = `linear-gradient(to right,#000,${hex(+tone.value, +force.value, 50)},#fff)`;
+  }
+  draw();
+  return h('div', { class: 'picker' }, presets, h('h3', {}, 'Paleta'), grid, h('h3', {}, 'Ajuste exacto'), h('div', { class: 'fine-tune' }, h('label', {}, 'Tono', tone), h('label', {}, 'Intensidad', force), h('label', {}, 'Claridad', light)), exact ? h('label', { class: 'exact' }, exact, 'Abrir el selector de color') : null, code);
+}
+
+function settings(mine, part) {
+  const again = () => mine === turn && settings(mine, part);
   const adBox = h('div', { class: 'box' });
   const adForm = () => {
     if (store.secret('alldebrid')) {
@@ -416,34 +444,76 @@ function settings(mine) {
   drawAddons();
   const remote = native?.setupStart ? pair(mine, () => { drawAddons(); adForm(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil para enviar un addon a la tele. Se guarda solo. También sirve para AllDebrid y TMDB.')) : null;
-  const sizes = tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
-    onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null;
-  const news = h('section', {}, h('h2', {}, 'Versión'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
-    native?.version ? h('button', { onclick: async e => { e.target.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } e.target.disabled = false; } }, 'Buscar actualizaciones') : null);
-  const colors = h('div', { class: 'swatches' }, THEMES.map(([id, name]) => h('button', { 'aria-pressed': store.pref('theme', '') === id ? 'true' : 'false',
-    onclick: e => { store.setPref('theme', id); theme(); [...colors.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, h('i', { 'data-theme': id || 'oceano' }), name)));
-  view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'settings' },
-    h('section', {}, h('h2', {}, 'Color'), colors), sizes,
-    h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
-      form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
-      mobile, addonList),
-    h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Si abres una película y ningún addon tiene nada que se pueda ver, deja de salir en Inicio durante 12 horas.'),
-      h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar películas sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar películas sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no'))),
-    h('section', {}, h('h2', {}, 'AllDebrid'), adBox),
-    h('section', {}, h('h2', {}, 'TMDB'), tm), news,
-    h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.'),
-    h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB. Tiempos de introducción de IntroDB (introdb.app).')));
+  const panels = {
+    personalizacion: ['Personalización', () => [h('section', {}, h('h2', {}, 'Color'), colorPicker()), tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
+      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null]],
+    addons: ['Addons', () => h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
+      form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'), mobile, addonList)],
+    conectores: ['Conectores', () => [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar las dos cuentas desde el móvil.')) : null,
+      h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]],
+    catalogo: ['Catálogo', () => h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Si abres una película y ningún addon tiene nada que se pueda ver, deja de salir en Inicio durante 12 horas.'),
+      h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); kept.clear(); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar películas sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar películas sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no')),
+      h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB. Tiempos de introducción de IntroDB (introdb.app).'))],
+    versiones: ['Versiones', () => { const log = h('div', { class: 'log' }, busy('Cargando novedades…'));
+      update.history().then(l => log.replaceChildren(...l.map((v, n) => { const text = update.notes(v.body); text.hidden = n > 0;
+        const b = h('button', { class: 'ver', 'aria-expanded': n ? 'false' : 'true', onclick: () => { text.hidden = !text.hidden; b.setAttribute('aria-expanded', text.hidden ? 'false' : 'true'); } }, h('strong', {}, v.name), h('small', {}, [native?.version?.() === v.version && 'la que tienes', v.date].filter(Boolean).join(' · ')));
+        return h('div', {}, b, text); })), e => log.replaceChildren(busy(e.message)));
+      return h('section', {}, h('h2', {}, 'Versiones'), h('p', {}, native?.version ? 'Tienes Nemo ' + native.version() + '.' : 'En el navegador siempre tienes la última versión al volver a abrir Nemo.'),
+        native?.version ? h('button', { class: 'main', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { if (!await update.check(true)) toast('Ya tienes la última versión.'); } catch (x) { toast(x.message); } b.disabled = false; } }, 'Buscar actualizaciones') : null, log); }],
+  };
+  if (!panels[part]) part = 'personalizacion';
+  const panel = h('div', { class: 'panel' }), menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, name)));
+  function open(id) {
+    part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
+    [...menu.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.part === id ? 'true' : 'false'));
+    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); if (tv) scrollTo(0, 0);
+  }
+  view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'prefs' }, menu, panel));
+  open(part);
 }
 
 // ---------- navegación ----------
+// Cada pantalla visitada se guarda tal cual para volver a ella con Atrás en el mismo punto.
+history.scrollRestoration = 'manual';
+const kept = new Map(); let here = null, serial = 0;
+const plays = () => { try { return localStorage.getItem('nemo.progress') || ''; } catch { return ''; } };
+function leave() {
+  if (!here) return;
+  const p = here.page; let el = document.activeElement; if (!view.contains(el)) el = here.touched?.isConnected ? here.touched : null;
+  if (!['', 'series', 'peliculas', 'genero', 'buscar', 'alldebrid', 't'].includes(p)) return;
+  kept.set(here.n, { hash: here.hash, page: p, mine: turn, el, y: scrollY, nodes: [...view.childNodes], rows: view.matches('.rows'), ficha: document.documentElement.classList.contains('ficha'),
+    slid: [...view.querySelectorAll('.row,.opts,.eps,.chips,.cats')].map(e => [e, e.scrollLeft, e.scrollTop]), seen: plays() });
+  if (kept.size > 8) kept.delete(kept.keys().next().value);
+}
+view.addEventListener('click', e => { if (here) here.touched = e.target.closest('a,button'); }, true);
+function comeBack(k) {
+  turn = k.mine; view.classList.toggle('rows', k.rows); document.documentElement.classList.toggle('ficha', k.ficha);
+  view.replaceChildren(...k.nodes);
+  let el = k.el;
+  if (k.rows && k.seen !== plays()) { // se ha visto algo entretanto: solo se rehace esa fila
+    const old = view.querySelector('.watching'), l = here.page ? [] : store.watching(), key = old?.contains(el) ? el.item?.key : null, fresh = l.length ? resumeShelf(l) : null;
+    if (old) fresh ? old.replaceWith(fresh) : old.remove(); else if (fresh) (view.querySelector('.shelf') || view.lastChild)?.before(fresh);
+    if (key) el = [...fresh?.querySelectorAll('.card') || []].find(c => c.item.key === key) || fresh?.querySelector('.card') || null;
+  }
+  view.querySelectorAll('.shelf').forEach(s => { if (s.load && s.querySelector('.busy')) near.observe(s); });
+  k.slid.forEach(([e, x, y]) => { e.scrollLeft = x; e.scrollTop = y; });
+  scrollTo(0, k.y); view.querySelector('.hero')?.wake?.();
+  if (el?.isConnected) { el.focus({ preventScroll: true }); if (tv && k.rows) nav.on.focus(el); }
+}
 function route() {
-  closePlayer(); native?.setupStop?.(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha'); document.body.classList.remove('down'); lastY = 0;
-  const mine = ++turn, [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  closePlayer(); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
+  const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  const known = history.state?.n, n = known ?? ++serial, back = known != null && here && known < here.n; serial = Math.max(serial, n);
+  if (known == null) { history.replaceState({ n }, ''); for (const k of kept.keys()) if (k > n) kept.delete(k); }
+  here = { n, page: p, hash: location.hash };
+  const mine = turn = ++unique, saved = back ? kept.get(n) : null;
   const now = href => href === '#/' + p ? 'page' : null;
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
     h('div', { class: 'tabs' }, tabs.map(([href, t, c]) => h('a', { href, class: c, 'aria-current': now(href) }, t))));
   document.getElementById('side').replaceChildren(h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': now('#/ajustes') }, icon('gear')));
+  if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
   scrollTo(0, 0);
+  if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone }[p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
@@ -461,6 +531,8 @@ theme();
 store.openVault().then(() => {
   nav.start();
   addEventListener('hashchange', route);
+  // Pulsar el apartado en el que ya estás no cambia de pantalla: conserva su sitio en el historial y sube arriba.
+  addEventListener('popstate', () => { if (here && !history.state && location.hash === here.hash) { history.replaceState({ n: here.n }, ''); if (!tv) scrollTo({ top: 0, behavior: 'smooth' }); } });
   recover();
   route();
   window.__nemoReady = true;
