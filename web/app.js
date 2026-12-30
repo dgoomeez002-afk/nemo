@@ -240,6 +240,12 @@ function ideas(mine, out) {
     h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.GENRES.movie)));
 }
 
+// Resultados: en el móvil, dos columnas de carátulas hacia abajo; en pantallas grandes, una fila.
+function found(name, items) {
+  const small = !tv && matchMedia('(max-width:600px)').matches, s = shelf(name, items.map(t => { const c = card(t, small); if (small) c.append(h('span', { class: 'name' }, t.title, t.year ? h('small', {}, t.year) : null)); return c; }));
+  if (small) s.classList.add('found');
+  return s;
+}
 function search(mine, q = '') {
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search' });
   const out = h('div', { class: 'stack' });
@@ -247,11 +253,11 @@ function search(mine, q = '') {
   if (!q) { if (!tv && innerWidth > 900) input.focus({ preventScroll: true }); return ideas(mine, out); }
   const rows = [...(store.secret('tmdb') ? [['TMDB', () => tmdb.search(q)]] : []), ...ext.searchRows(q)];
   if (!rows.length) return out.append(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
-  let left = rows.length, found = 0;
+  let left = rows.length, hits = 0;
   const state = busy('Buscando…'); out.append(state);
-  rows.forEach(([n, f]) => f().then(items => { if (items.length) { found++; state.before(shelf(n, items.slice(0, 40).map(card))); } })
+  rows.forEach(([n, f]) => f().then(items => { if (items.length) { hits++; state.before(found(n, items.slice(0, 40))); } })
     .catch(e => state.before(busy(`${n}: ${e.message}`)))
-    .finally(() => { if (!--left) found ? state.remove() : state.textContent = `Sin resultados para «${q}».`; }));
+    .finally(() => { if (!--left) hits ? state.remove() : state.textContent = `Sin resultados para «${q}».`; }));
 }
 
 function list() {
