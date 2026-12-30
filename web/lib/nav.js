@@ -11,8 +11,10 @@ export function move(key) {
   const [dx, dy] = DIR[key], cur = document.activeElement, els = all();
   if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
   const a = cur.getBoundingClientRect(); let best, score = Infinity;
+  // Arriba y abajo no saltan de columna: ni en Ajustes ni en la ficha.
+  const column = dy ? cur.closest('.parts,.panel,.side,.duo>.stack') : null, split = column?.closest('.prefs,.duo');
   for (const e of els) {
-    if (e === cur) continue;
+    if (e === cur || (split?.contains(e) && !column.contains(e))) continue;
     const b = e.getBoundingClientRect(); let main, cross;
     if (dx) {
       if (b.top >= a.bottom || b.bottom <= a.top) continue;
