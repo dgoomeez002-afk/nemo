@@ -9,3 +9,5 @@
 
 - Reproductor nuevo: pausa con sinopsis y capítulos, búsqueda con miniaturas y panel de audio y subtítulos con ▼.
 - En el PC y el móvil, el botón de abrir en otro reproductor está a la vista, arriba a la derecha.
+- En el móvil, Buscar y Ajustes son ahora una lupa y un engranaje en la barra de abajo.
+- El **tamaño** de la interfaz también se elige en el PC y el móvil, en Ajustes › Personalización.

@@ -16,7 +16,7 @@ const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!n
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
-const tabs = [['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/buscar', 'Buscar', 'narrow'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow']];
+const tabs = [['#/buscar', 'Buscar', 'narrow', 'search'], ['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow', 'gear']];
 let turn = 0, unique = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
 const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', class: cls, onerror: e => e.target.remove() }) : null;
@@ -495,8 +495,8 @@ function settings(mine, part) {
   const remote = native?.setupStart ? pair(mine, () => { drawAddons(); adForm(); drawState(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
-    personalizacion: ['Personalización', () => [tv ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
-      onclick: e => { store.setPref('width', w); scale(); [...e.currentTarget.parentElement.children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); } }, name)))) : null,
+    personalizacion: ['Personalización', () => [sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
+      onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
       h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
         onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
       h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
@@ -565,7 +565,7 @@ function route() {
   const mine = turn = ++unique, saved = back ? kept.get(n) : null;
   const now = href => href === '#/' + p ? 'page' : null;
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
-    h('div', { class: 'tabs' }, tabs.map(([href, t, c]) => h('a', { href, class: c, 'aria-current': now(href) }, t))));
+    h('div', { class: 'tabs' }, tabs.map(([href, t, c, i]) => h('a', { href, class: c, 'aria-label': i ? t : null, 'aria-current': now(href) }, i ? icon(i) : t))));
   document.getElementById('side').replaceChildren(h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': now('#/ajustes') }, icon('gear')));
   if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
   scrollTo(0, 0);
@@ -577,12 +577,17 @@ globalThis.__back = () => { if (backPlayer() || closeMenu() || update.close()) r
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
+// En el PC lo hace la ventana; en el móvil, la escala de la página. En un navegador de escritorio ya está Ctrl +.
+const sizable = tv || !!native?.zoom || (!native && matchMedia('(pointer:coarse)').matches);
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
 function scale() {
-  const w = store.pref('width', 1440), z = (real / w).toFixed(4);
+  const w = store.pref('width', 1440), z = ((tv ? real : 1440) / w).toFixed(4);
+  if (native?.zoom) return native.zoom(+z);
+  if (!tv) { document.querySelector('meta[name=viewport]').content = w === 1440 ? 'width=device-width,initial-scale=1,viewport-fit=cover' : `initial-scale=${z},minimum-scale=${z},viewport-fit=cover`; return; }
   document.querySelector('meta[name=viewport]').content = `width=${w},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no`;
 }
-if (tv) { document.documentElement.classList.add('tv'); scale(); }
+if (tv) document.documentElement.classList.add('tv');
+if (tv || (sizable && store.pref('width', 1440) !== 1440)) scale();
 theme();
 store.openVault().then(() => {
   nav.start();
