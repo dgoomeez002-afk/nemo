@@ -1456,4 +1456,4 @@ store.openVault().then(() => {
   window.__nemoReady = true;
   update.start(); finishPin(); pad.start(() => globalThis.__back()); appIcon();
 });
-if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});

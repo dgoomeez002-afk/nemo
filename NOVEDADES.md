@@ -1,2 +1,6 @@
 Mejoras
-- «Hacerlo con el móvil» ya no enseña un código QR: es un botón que abre directamente la página para añadir addons, la clave de TMDB o AllDebrid. Desde esa página puedes copiar el enlace para abrirlo en el móvil.
+- «Hacerlo con el móvil» es un botón que abre directamente la página web, sin código QR.
+
+Arreglos
+- En el navegador y en el iPhone, las versiones nuevas salen en cuanto vuelves a abrir Nemo. Antes podían tardar unos minutos.
+- Nemo abre sin conexión también cuando se había quedado en otra pantalla.
