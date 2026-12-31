@@ -2,7 +2,7 @@
 import { spawn, execSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-const [exe, to] = process.argv.slice(2), dir = path.dirname(exe), wait = ms => new Promise(r => setTimeout(r, ms));
+const [exe, to, then = exe] = process.argv.slice(2), dir = path.dirname(exe), wait = ms => new Promise(r => setTimeout(r, ms));
 const ps = () => execSync('powershell -NoProfile -Command "Get-CimInstance Win32_Process | ? { $_.Name -like \'Nemo*\' } | % { \'\' + $_.ProcessId + \' < \' + $_.ParentProcessId + \' \' + $_.ExecutablePath + \' \' + $(if ($_.CommandLine -match \'--type=(\\S+)\') { $matches[1] } else { \'principal\' }) }"').toString().trim();
 const files = () => readdirSync(dir).map(f => f + ' ' + statSync(path.join(dir, f)).size).join(' | ');
 async function cdp(tries = 60) {
@@ -22,6 +22,6 @@ while (Date.now() - start < 150000) {
 }
 const alive = ps(); console.log('AL FINAL\n' + (alive || 'ningún Nemo abierto'));
 execSync('powershell -NoProfile -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"'); await wait(3000);
-spawn(exe, ['--remote-debugging-port=9333'], { detached: true, stdio: 'ignore' }).unref();
+spawn(then, ['--remote-debugging-port=9333'], { detached: true, stdio: 'ignore' }).unref();
 const v = await (await cdp())('NemoNative.version()'); console.log('Versión del archivo ahora:', v); await wait(6000);
 console.log('archivos', files()); const ok = alive && 'v' + v === to; console.log(ok ? 'BIEN  se actualiza y se vuelve a abrir' : 'MAL   ' + (alive ? 'no cambia de versión' : 'no se vuelve a abrir')); process.exit(ok ? 0 : 1);

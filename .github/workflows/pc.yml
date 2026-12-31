@@ -29,6 +29,13 @@ jobs:
           powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
           node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.3
           powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
+      - name: Actualizar una copia con la versión en el nombre, sin que se encadenen
+        run: |
+          (cd /c/servidor && python -m http.server 8000 >/dev/null 2>&1 &)
+          sleep 2; mkdir -p /c/copias; cp /c/servidor/v9.0.1-Nemo-PC.exe /c/copias/Nemo-PC.v1.0.40.exe; cp /c/servidor/v9.0.1-Nemo-PC.exe /c/copias/Nemo-PC.v1.0.40.v1.0.45.exe
+          node tests/pc/actualizar.mjs 'C:\copias\Nemo-PC.v1.0.40.exe' v9.0.2 'C:\copias\Nemo-PC.exe'
+          powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3; ls /c/copias
+          [ "$(ls /c/copias)" = Nemo-PC.exe ] && echo "BIEN  solo queda Nemo-PC.exe" || { echo "MAL   quedan copias"; exit 1; }
       - name: Instalarla, comprobar los accesos directos y actualizarla instalada
         shell: pwsh
         run: |
