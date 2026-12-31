@@ -21,8 +21,8 @@ function hello(id, on) {
 // La descripción se manda de una vez, con las direcciones ya encontradas.
 const settled = pc => new Promise(ok => { if (pc.iceGatheringState === 'complete') return ok(); const t = setTimeout(ok, 3000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } }); });
 
-// El PC: espera al móvil. ask(texto, responder) atiende lo que pide.
-export async function wait(ask) {
+// El PC: espera al otro. ask(texto, responder) atiende lo que pide. alone: si no hay servicio, vale con las pestañas de este navegador.
+export async function wait(ask, alone) {
   const id = 'nemo-' + rand(20), raw = crypto.getRandomValues(new Uint8Array(32)), key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']), all = new Set();
   const h = hello(id, async m => {
     if (m.type !== 'OFFER') return; let offer; try { offer = await open(key, m.payload.e); } catch { return; } // sin la clave del QR no se atiende a nadie
@@ -30,23 +30,31 @@ export async function wait(ask) {
     pc.ondatachannel = e => { const c = e.channel; c.onmessage = x => { let q; try { q = JSON.parse(x.data); } catch { return; } ask(JSON.stringify({ action: q.action, value: q.value }), out => { if (c.readyState === 'open') c.send(JSON.stringify({ n: q.n, out: JSON.parse(out) })); }); }; };
     try { await pc.setRemoteDescription(offer); await pc.setLocalDescription(await pc.createAnswer()); await settled(pc); h.send('ANSWER', m.src, { e: await lock(key, pc.localDescription) }); } catch { pc.close(); all.delete(pc); }
   });
-  try { await h.ready; } catch (e) { h.stop(); throw e; }
-  return { path: id + '/' + to64(raw), stop() { h.stop(); for (const pc of all) pc.close(); all.clear(); } };
+  // Si se abre en el mismo navegador, las dos pestañas hablan entre ellas, sin internet.
+  const code = to64(raw), near = globalThis.BroadcastChannel ? new BroadcastChannel(id) : null;
+  if (near) near.onmessage = ({ data: q }) => { if (q?.code !== code || !q.from) return; if (q.action === 'hola') near.postMessage({ to: q.from, n: q.n, out: {} }); else ask(JSON.stringify({ action: q.action, value: q.value }), out => near.postMessage({ to: q.from, n: q.n, out: JSON.parse(out) })); };
+  try { await h.ready; } catch (e) { h.stop(); if (!alone || !near) throw e; }
+  return { path: id + '/' + code, stop() { h.stop(); near?.close(); for (const pc of all) pc.close(); all.clear(); } };
 }
 
 // El móvil: se conecta al PC y le manda cosas.
+const wrap = (send, alive, stop, waiting) => { let n = 0; return { alive, stop, ask: (action, value, ms = 45000) => new Promise((ok, ko) => {
+  if (!alive()) return ko(new Error('Se ha cortado la conexión.')); const k = ++n, t = setTimeout(() => { waiting.delete(k); ko(new Error('El otro aparato no contesta.')); }, ms);
+  waiting.set(k, out => { clearTimeout(t); out.error ? ko(new Error(out.error)) : ok(out); }); send({ n: k, action, value });
+}) }; };
 export async function join(id, code) {
-  const key = await crypto.subtle.importKey('raw', from64(code), 'AES-GCM', false, ['encrypt', 'decrypt']), pc = new RTCPeerConnection(ICE), c = pc.createDataChannel('nemo'), waiting = new Map(); let n = 0, h;
+  if (globalThis.BroadcastChannel) {
+    const b = new BroadcastChannel(id), from = rand(12), waiting = new Map(); let on = true; b.onmessage = ({ data: m }) => { if (m?.to !== from) return; const f = waiting.get(m.n); waiting.delete(m.n); f?.(m.out); };
+    const l = wrap(m => b.postMessage({ ...m, code, from }), () => on, () => { on = false; b.close(); }, waiting); try { await l.ask('hola', '', 500); return l; } catch { l.stop(); } // no es este navegador
+  }
+  const key = await crypto.subtle.importKey('raw', from64(code), 'AES-GCM', false, ['encrypt', 'decrypt']), pc = new RTCPeerConnection(ICE), c = pc.createDataChannel('nemo'), waiting = new Map(); let h, met = false;
   c.onmessage = e => { const { n, out } = JSON.parse(e.data), f = waiting.get(n); waiting.delete(n); f?.(out); };
   const up = new Promise((ok, ko) => {
-    c.onopen = ok; pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') ko(new Error('El móvil y el otro aparato no se ven. Ponlos en la misma wifi y vuelve a escanear el código.')); };
-    setTimeout(() => ko(new Error('El otro aparato no contesta. Vuelve a abrir el código y escanéalo otra vez.')), 20000);
-    h = hello('nemo-' + rand(20), async m => { if (m.type === 'ANSWER') try { await pc.setRemoteDescription(await open(key, m.payload.e)); } catch { ko(new Error('Ese código no vale. Escanéalo otra vez.')); } else if (m.type === 'EXPIRE') ko(new Error('El código ya no está abierto. Vuelve a abrirlo y escanéalo otra vez.')); });
+    c.onopen = ok; pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') ko(new Error('Los dos aparatos no se ven. Ponlos en la misma wifi y prueba otra vez.')); };
+    setTimeout(() => ko(new Error(met ? 'Los dos aparatos no se ven. Ponlos en la misma wifi y prueba otra vez.' : 'El otro aparato no contesta. Vuelve a pulsar «Hacerlo con el móvil» y usa el enlace nuevo.')), 20000);
+    h = hello('nemo-' + rand(20), async m => { if (m.type === 'ANSWER') try { met = true; await pc.setRemoteDescription(await open(key, m.payload.e)); } catch { ko(new Error('Ese enlace no vale.')); } else if (m.type === 'EXPIRE') ko(new Error('Ese enlace ya no está abierto. Vuelve a pulsar «Hacerlo con el móvil» y usa el nuevo.')); });
     h.ready.then(async () => { await pc.setLocalDescription(await pc.createOffer()); await settled(pc); h.send('OFFER', id, { e: await lock(key, pc.localDescription) }); }).catch(ko);
   });
   try { await up; } catch (e) { h.stop(); pc.close(); throw e; } h.stop();
-  return { alive: () => c.readyState === 'open', stop: () => pc.close(), ask: (action, value) => new Promise((ok, ko) => {
-    if (c.readyState !== 'open') return ko(new Error('Se ha cortado la conexión.')); const k = ++n, t = setTimeout(() => { waiting.delete(k); ko(new Error('El otro aparato no contesta.')); }, 45000);
-    waiting.set(k, out => { clearTimeout(t); out.error ? ko(new Error(out.error)) : ok(out); }); c.send(JSON.stringify({ n: k, action, value }));
-  }) };
+  return wrap(m => c.send(JSON.stringify(m)), () => c.readyState === 'open', () => pc.close(), waiting);
 }
