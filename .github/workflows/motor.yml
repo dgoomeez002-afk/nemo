@@ -1,6 +1,7 @@
 name: Probar el motor del PC y Mac
 on:
   workflow_dispatch:
+    inputs: { solo: { description: 'navegador: solo la web', default: '' } }
 permissions: { contents: read }
 jobs:
   videos:
@@ -16,9 +17,24 @@ jobs:
           ffmpeg $Q -f lavfi -i testsrc2=s=1920x1080:r=24:d=180 -f lavfi -i sine=440:d=180 -f lavfi -i sine=880:d=180 -f lavfi -i sine=220:d=180 -i in.srt -map 0 -map 1 -map 2 -map 3 -map 4 -c:v libx264 -preset ultrafast -b:v 6M -g 120 -pix_fmt yuv420p -c:a:0 ac3 -c:a:1 dca -strict -2 -c:a:2 truehd -ac 2 -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa -metadata:s:a:2 language=fra -metadata:s:s:0 language=spa -c:s srt v/m1.mkv
           ffmpeg $Q -t 60 -i v/m1.mkv -map 0:v -map 0:a:0 -c:v libx265 -preset ultrafast -x265-params log-level=error -pix_fmt yuv420p10le -c:a eac3 v/m2.mkv
           ffmpeg $Q -t 40 -i v/m1.mkv -map 0:v -map 0:a:0 -c:v mpeg4 -q:v 5 -c:a mp3 v/m3.avi
+          ffmpeg $Q -t 30 -i v/m1.mkv -map 0:v -map 0:a:0 -c:v copy -c:a eac3 -ac 6 -b:a 640k v/s51.mkv
       - uses: actions/upload-artifact@v4
         with: { name: videos, path: v }
+  navegador:
+    needs: videos
+    strategy: { fail-fast: false, matrix: { so: [windows-latest, macos-15] } }
+    runs-on: ${{ matrix.so }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: videos, path: v }
+      - run: npm i --no-save --prefix tests playwright-core && node tests/web/motor.mjs chrome v; A=$?; if [ "$RUNNER_OS" = Windows ]; then node tests/web/motor.mjs msedge v || A=1; fi; exit $A
   windows:
+    if: inputs.solo != 'navegador'
     needs: videos
     runs-on: windows-latest
     timeout-minutes: 30
@@ -34,6 +50,7 @@ jobs:
       - shell: bash
         run: ls -la desktop/dist/*.exe; node tests/pc/motor.mjs desktop/dist/Nemo-PC.exe -- v
   mac:
+    if: inputs.solo != 'navegador'
     needs: videos
     strategy: { fail-fast: false, matrix: { include: [{ so: macos-15, arq: arm64, npm: arm64 }, { so: macos-15-intel, arq: x86_64, npm: x64 }] } }
     runs-on: ${{ matrix.so }}
