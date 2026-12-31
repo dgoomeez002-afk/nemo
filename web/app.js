@@ -586,7 +586,7 @@ function sources(mine, body, t, vid, sub, extra, show) {
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
-    for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s, fit: fit(s) }) : closed++;
+    for (const s of ss) (opens(s) || (!native && s.infoHash && !store.kid())) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s, fit: fit(s) }) : closed++;
     for (const x of all) x.el = x.el || option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.fit - y.fit || x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
@@ -623,6 +623,14 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
 }
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
+  if (!direct && !page && !native && s.infoHash && !store.kid()) {
+    return h('button', { class: 'opt src', onclick: () => playAddonMagnet(s, t, vid, sub) }, [
+      h('span', { class: 'res' }, q.res || 'Torrent'),
+      h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join(' · ') || (s.name || 'Preparar con AllDebrid').split('\\n')[0]),
+        h('span', { class: 'plot' }, (s.description || s.title || 'Torrent · AllDebrid').replace(/\\s*\\n\\s*/g, ' · ')),
+        h('small', {}, addon + ' · preparar con AllDebrid'))
+    ]);
+  }
   const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
     h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && ['', 'puede salir sin sonido aquí', 'puede no abrirse aquí'][fit(s)]].filter(Boolean).join(' · ')))];
   if (!direct) return h('a', { class: 'opt src', href: page, target: '_blank', rel: 'noopener noreferrer' }, kids);
@@ -631,6 +639,39 @@ function option(s, q, addon, t, vid, sub, subs, extra, show) {
     if (mine !== turn || document.querySelector('.player')) return;
     start(mediaOf({ s, q, addon, t, vid, sub, subs: more, extra, show, page: show && { mine, vid } }));
   } }, kids);
+}
+
+async function playAddonMagnet(stream, title, vid, sub) {
+  if (opening || document.querySelector('.player')) return;
+  if (!store.secret('alldebrid')) return toast('Conecta AllDebrid en Ajustes antes de abrir torrents.');
+  opening = true;
+  try {
+    toast('Enviando torrent a AllDebrid…');
+    const magnet = await ad.uploadMagnet(stream.infoHash);
+    toast('AllDebrid está preparando el torrent…');
+    await ad.waitMagnet(magnet.id, status => {
+      if (status.statusCode === 1) toast('Descargando torrent en AllDebrid…');
+      else if (status.statusCode === 2 || status.statusCode === 3) toast('AllDebrid está procesando el archivo…');
+    });
+    const files = await ad.magnetFiles(magnet.id);
+    if (!files.length) throw new Error('El torrent está listo, pero no contiene archivos de vídeo compatibles.');
+    let file = files[0];
+    if (Number.isInteger(stream.fileIdx) && files[stream.fileIdx]) file = files[stream.fileIdx];
+    else if (files.length > 1) {
+      const choice = prompt('Selecciona el vídeo escribiendo su número:\n' + files.map((f, i) => (i + 1) + '. ' + f.name).join('\n'), '1');
+      if (choice === null) return;
+      const index = Number(choice) - 1;
+      if (!Number.isInteger(index) || !files[index]) throw new Error('Selección de archivo no válida.');
+      file = files[index];
+    }
+    toast('Desbloqueando vídeo…');
+    const unlocked = await ad.unlock(file.link);
+    const name = file.name.split('/').pop();
+    start({ url: unlocked.url, title: name, quality: quality({ name }).res, key: 'ad:' + file.link,
+      info: { title: name, adLink: file.link, addonVideo: vid }, streams: unlocked.streams,
+      convert: streamId => ad.converted(unlocked.id, streamId) });
+  } catch (e) { toast(e.message); }
+  finally { opening = false; }
 }
 
 // ---------- abrir un vídeo propio: un archivo del ordenador o un enlace directo ----------
