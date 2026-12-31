@@ -388,7 +388,7 @@ function browse(mine, type) {
     on && !type && shows('worlds') && worldShelf(mine),
     all.length && !rows.length && !watching.length && !(on && (want('hero') || want('cats'))) && note('Inicio está vacío', 'Has ocultado todas sus filas. Puedes volver a mostrarlas en Ajustes.', link('#/ajustes/personalizacion', 'Elegir qué se ve', 'main')),
     !all.length && kid && note('Falta conectar TMDB', 'El perfil infantil lo necesita para saber la edad de cada título. Conéctalo desde un perfil normal, en Ajustes.', h('button', { class: 'main', onclick: () => who(true) }, 'Cambiar de perfil')),
-    !all.length && !kid && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(native?.setupStart ? '#/movil' : '#/ajustes', native?.setupStart ? 'Configurar con el móvil' : 'Abrir Ajustes', 'main')),
+    !all.length && !kid && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(tv ? '#/movil' : hand ? '#/ajustes/conectores' : '#/ajustes', tv ? 'Configurar con el móvil' : hand ? 'Conectar mis cuentas' : 'Abrir Ajustes', 'main')),
     ...rows.map(([n, f]) => lazyShelf(n, f, mine)),
     on && tv && want('cats') && cats(type || 'movie', tmdb.genres(type || 'movie')),
   ].filter(Boolean));

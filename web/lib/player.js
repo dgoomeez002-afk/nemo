@@ -166,7 +166,7 @@ export function play(media) {
     if (pp.dataset.on !== String(!!s.playing)) { pp.dataset.on = !!s.playing; pp.replaceChildren(icon(s.playing ? 'pause' : 'play')); pp.setAttribute('aria-label', s.playing ? 'Pausar' : 'Reproducir'); }
     wait.classList.toggle('on', !!s.buffering || leaving);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
-    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
+    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
     const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : engine.say?.(t) || ''; if (text.textContent !== say) text.textContent = say;
     badge();

@@ -1,6 +1,7 @@
 node tests/tele/servidor.mjs v.mkv &
 S=$!
 adb shell settings put global hide_error_dialogs 1 # los avisos del propio emulador tapan la app
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 timeout 400 node tests/movil/prueba.mjs; R=$?
 kill $S
