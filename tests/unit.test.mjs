@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {}; globalThis.location = { href: 'https://x.test/' };
 const { cleanUrl, base, path, supports } = await import('../web/lib/addons.js');
 const { toVtt, pick } = await import('../web/lib/subs.js');
-const { flatten, normalizeInfoHash } = await import('../web/lib/alldebrid.js');
+const { flatten, normalizeInfoHash, flattenMagnetFiles } = await import('../web/lib/alldebrid.js');
 test('direcciones de addons', () => {
   assert.equal(cleanUrl(' stremio://a.test/x/manifest.json '), 'https://a.test/x/manifest.json');
   assert.equal(cleanUrl('https://a.test/x/'), 'https://a.test/x/manifest.json');
@@ -108,3 +108,15 @@ test('horarios del perfil infantil', () => {
 });
 
 test('normalización de infoHash de addons', () => { const hash = '0123456789abcdef0123456789abcdef01234567'; assert.equal(normalizeInfoHash(hash), hash); assert.equal(normalizeInfoHash('magnet:?xt=urn:btih:' + hash + '&dn=video'), hash); assert.equal(normalizeInfoHash(''), ''); });
+
+test('archivos de torrent: conserva índices y rutas y filtra archivos no reproducibles', () => {
+  const files = flattenMagnetFiles([
+    { n: 'subs', e: [{ n: 'movie.srt', s: 100, l: 'sub' }] },
+    { n: 'season', e: [{ n: 'episode1.mkv', s: 1000, l: 'one' }, { n: 'episode2.mp4', s: 2000, l: 'two' }] },
+    { n: 'readme.txt', s: 10, l: 'txt' }
+  ]);
+  assert.deepEqual(files.map(f => [f.index, f.name, f.link]), [
+    [1, 'season/episode1.mkv', 'one'],
+    [2, 'season/episode2.mp4', 'two']
+  ]);
+});
