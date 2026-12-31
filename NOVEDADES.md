@@ -1,4 +1,5 @@
-- PC: arreglados los vídeos que se veían sin sonido. Nemo lleva su propio motor y reproduce Dolby, Dolby Digital+, TrueHD y DTS sin VLC, con las pistas de audio y los subtítulos que vienen dentro del archivo.
-- PC: en la ficha, la información se queda fija a la izquierda y solo se mueve la lista de capítulos y fuentes.
-- Perfil infantil con administrador y límite de tiempo por días: entre semana, fin de semana o día a día.
-- Sin barras de desplazamiento, ni en los menús ni al ver un vídeo.
+- Nemo para Mac, con su propio motor de vídeo.
+- Los perfiles infantiles con límite ven en Inicio el tiempo que les queda.
+- Ajustes aprovecha toda la pantalla: Inicio en dos columnas, el color debajo, y un editor de perfiles más claro.
+- El tiempo de vídeo se elige por semana o día a día, y se ve lo que queda hoy.
+- Buscador: las categorías están arriba, al lado del cuadro de búsqueda.

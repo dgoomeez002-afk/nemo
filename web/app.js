@@ -154,16 +154,20 @@ function timeUp(more) {
 }
 const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], LIMITS = [null, 30, 60, 90, 120, 180, 0];
 const span = m => m == null ? 'Sin límite' : m === 0 ? 'Nada' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '');
-// Tiempo de vídeo: entre semana, fin de semana o día a día.
+const long = m => m == null ? 'sin límite' : m === 0 ? 'nada' : [m >= 60 && Math.floor(m / 60) + ' h', m % 60 && m % 60 + ' min'].filter(Boolean).join(' '), STEPS = [0, 15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300, null];
+// Tiempo de vídeo: el mismo entre semana y otro el fin de semana, o uno para cada día.
 function dayPicker(p, changed) {
-  const box = h('div', { class: 'box days' }); let each = false;
-  const all = (from, to) => { const d = store.daysOf(p).slice(from, to); return d.every(x => x === d[0]) ? d[0] : undefined; };
+  const box = h('div', { class: 'days' }), all = (from, to) => { const d = store.daysOf(p).slice(from, to); return d.every(x => x === d[0]) ? d[0] : undefined; };
+  let each = all(0, 5) === undefined || all(5, 7) === undefined;
   const set = (from, to, m) => { p.days = store.daysOf(p).map((x, i) => i >= from && i < to ? m : x); delete p.limit; draw(); changed?.(); };
+  const mode = v => { if (v === each) return; each = v; if (!v) { const d = store.daysOf(p); p.days = d.map((x, i) => i < 5 ? d[0] : d[5]); delete p.limit; } draw(); changed?.(); };
   const line = (name, from, to) => { const now = all(from, to); return h('div', { class: 'dayline' }, h('strong', {}, name), h('div', { class: 'swatches' }, LIMITS.map(m => h('button', { type: 'button', 'data-k': from + '-' + m, 'aria-pressed': String(now === m), onclick: () => set(from, to, m) }, span(m))))); };
+  const step = (i, m, by) => { const at = m == null ? STEPS.length - 1 : STEPS.findLastIndex(x => x != null && x <= m), to = STEPS[at + by]; return h('button', { type: 'button', 'data-k': i + (by > 0 ? 'mas' : 'menos'), 'aria-label': (by > 0 ? 'Más tiempo el ' : 'Menos tiempo el ') + DAYS[i].toLowerCase(), 'aria-disabled': to === undefined ? 'true' : null, onclick: () => to !== undefined && set(i, i + 1, to) }, by > 0 ? '+' : '−'); };
   function draw() {
-    const held = box.contains(document.activeElement) ? document.activeElement.dataset.k : null, d = store.daysOf(p); each ||= all(0, 5) === undefined || all(5, 7) === undefined;
-    box.replaceChildren(line('Entre semana', 0, 5), line('Fin de semana', 5, 7), h('button', { type: 'button', 'data-k': 'each', 'aria-expanded': String(each), onclick: () => { each = !each; draw(); } }, each ? 'Ocultar día a día' : 'Elegir día a día'),
-      each ? h('div', { class: 'daygrid' }, DAYS.map((n, i) => h('button', { type: 'button', 'data-k': 'd' + i, title: 'Pulsa para cambiar', onclick: () => set(i, i + 1, LIMITS[(LIMITS.indexOf(d[i]) + 1) % LIMITS.length]) }, h('span', {}, n), h('small', {}, span(d[i]))))) : '');
+    const held = box.contains(document.activeElement) ? document.activeElement.dataset.k : null, d = store.daysOf(p), a = all(0, 5), b = all(5, 7), today = (new Date().getDay() + 6) % 7;
+    box.replaceChildren(h('div', { class: 'modes' }, [[false, 'Por semana'], [true, 'Día a día']].map(([v, t]) => h('button', { type: 'button', 'data-k': 'modo' + v, 'aria-pressed': String(each === v), onclick: () => mode(v) }, t))),
+      ...(each ? [h('div', { class: 'daygrid' }, DAYS.map((n, i) => h('div', { class: 'day' }, h('strong', {}, n, i === today ? h('small', {}, 'hoy') : null), step(i, d[i], -1), h('output', {}, d[i] === 0 ? 'Nada' : d[i] == null ? 'Sin límite' : long(d[i])), step(i, d[i], 1))))]
+        : [line('De lunes a viernes', 0, 5), line('Sábado y domingo', 5, 7), h('p', { class: 'sum' }, a === b ? (a == null ? 'Puede ver vídeos sin límite todos los días.' : a ? `Puede ver ${long(a)} cada día.` : 'No puede ver vídeos ningún día.') : `De lunes a viernes, ${a ? long(a) + ' al día' : long(a)}. El fin de semana, ${b ? long(b) + ' al día' : long(b)}.`)]));
     if (held) [...box.querySelectorAll('button')].find(b => b.dataset.k === held)?.focus({ preventScroll: true });
   }
   draw(); return box;
@@ -362,13 +366,12 @@ async function genrePage(mine, type, id, name) {
   await load();
 }
 
-// Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, tendencias y categorías.
+// Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, y tendencias.
 function ideas(mine, out) {
   if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
   const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
   out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
-    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean),
-    h('section', { class: 'stack' }, h('h2', {}, 'Explora por categoría'), cats('movie', tmdb.genres('movie'))));
+    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean));
 }
 
 // Resultados: carátulas hacia abajo que ocupan todo el ancho; en el móvil, dos por fila.
@@ -380,7 +383,7 @@ function search(mine, q = '') {
   const out = h('div', { class: 'stack' }); let timer, ask = 0, shown = null, whole = false;
   // Mientras se escribe solo se pregunta a TMDB. A los addons, al pulsar Buscar: así no se les satura.
   async function run(text, all) {
-    const me = ++ask, live = () => me === ask && mine === turn; clearTimeout(timer);
+    const me = ++ask, live = () => me === ask && mine === turn; clearTimeout(timer); top.classList.toggle('asked', !!text);
     const hash = '#/buscar' + (text ? '/' + enc(text) : ''); if (mine === turn && location.hash !== hash) { history.replaceState(history.state, '', hash); if (here) here.hash = hash; }
     if (!text) { shown = ''; out.replaceChildren(); return ideas(mine, out); }
     if (text === shown && (whole || !all)) return;
@@ -397,7 +400,8 @@ function search(mine, q = '') {
     await Promise.all(rows.map(([n, f], i) => f().then(l => { got[i] = l.slice(0, 60); }, e => { if (live()) { errors.push(`${n}: ${e.message}`); shown = null; } }).finally(() => { left--; draw(); })));
   }
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
-  view.replaceChildren(h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')), out);
+  const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')), store.secret('tmdb') ? cats('movie', tmdb.genres('movie')) : null);
+  view.replaceChildren(top, out);
   if (!q && !tv && innerWidth > 900) input.focus({ preventScroll: true });
   return run(q, true);
 }
@@ -648,7 +652,7 @@ function colorPicker() {
     force.style.background = `linear-gradient(to right,${hex(+tone.value, 0, 65)},${hex(+tone.value, 100, 65)})`; light.style.background = `linear-gradient(to right,#000,${hex(+tone.value, +force.value, 50)},#fff)`;
   }
   draw();
-  return h('div', { class: 'picker' }, presets, h('h3', {}, 'Paleta'), grid, h('h3', {}, 'Ajuste exacto'), h('div', { class: 'fine-tune' }, h('label', {}, 'Tono', tone), h('label', {}, 'Intensidad', force), h('label', {}, 'Claridad', light)), exact ? h('label', { class: 'exact' }, exact, 'Abrir el selector de color') : null, code);
+  return h('div', { class: 'picker' }, presets, h('div', { class: 'halves' }, h('div', { class: 'stack' }, h('h3', {}, 'Paleta'), grid), h('div', { class: 'stack' }, h('h3', {}, 'Ajuste exacto'), h('div', { class: 'fine-tune' }, h('label', {}, 'Tono', tone), h('label', {}, 'Intensidad', force), h('label', {}, 'Claridad', light)), exact ? h('label', { class: 'exact' }, exact, 'Abrir el selector de color') : null, code)));
 }
 
 const TMDB_KEY = 'https://www.themoviedb.org/settings/api';
@@ -689,16 +693,16 @@ function settings(mine, part) {
     h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); drawAddons(); } }, 'Quitar'))));
   drawAddons();
   const state = h('ul', { class: 'state' }), drawState = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
-  const kid = store.kid(), people = h('div', { class: 'box' });
+  const kid = store.kid(), people = h('div', { class: 'box wide-box' });
   const remote = native?.setupStart && !kid ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
-    personalizacion: ['Personalización', () => [sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
+    personalizacion: ['Personalización', () => [h('div', { class: 'halves' }, sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
       onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
+      h('section', {}, h('h2', {}, 'Reproductor'), h('div', { class: 'switches' }, h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('autonext', true)), onclick: e => { const v = !store.pref('autonext', true); store.setPref('autonext', v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } },
+        h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Con la calidad y el idioma más parecidos')), h('i', {}))))),
       h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.filter(([id]) => !kid || id !== 'addons').map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
         onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
-      h('section', {}, h('h2', {}, 'Reproductor'), h('div', { class: 'switches' }, h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('autonext', true)), onclick: e => { const v = !store.pref('autonext', true); store.setPref('autonext', v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } },
-        h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Con la calidad y el idioma más parecidos')), h('i', {})))),
       h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people); }],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
@@ -721,7 +725,7 @@ function settings(mine, part) {
   // ---------- perfiles ----------
   function listPeople() {
     people.idle = true;
-    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { const boss = store.adminOf(p); if (await unlock(boss && boss.id !== store.profile().id ? boss : p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.kid && store.adminOf(p) && 'administra ' + store.adminOf(p).name, p.kid && store.limitToday(p) != null && `hoy ${span(store.limitToday(p)).toLowerCase()}`, p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
+    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { const boss = store.adminOf(p); if (await unlock(boss && boss.id !== store.profile().id ? boss : p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.kid && store.adminOf(p) && 'administra ' + store.adminOf(p).name, p.kid && store.limitToday(p) != null && `hoy ${store.limitToday(p) ? long(store.limitToday(p)) : 'sin vídeo'}`, p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
       h('div', { class: 'actions' }, h('button', { class: 'main', onclick: () => editPerson(null) }, icon('plus'), 'Añadir perfil'), store.profiles().length > 1 ? h('button', { onclick: () => who(true) }, 'Cambiar de perfil') : null),
       ...(remote ? [h('div', { class: 'mini' }, qr(remote + '#perfiles'), h('p', {}, 'Escanéalo con el móvil para poner fotos, o para copiar los perfiles de la tele al móvil o al revés.'))] : [backupBox()]));
   }
@@ -736,7 +740,7 @@ function settings(mine, part) {
     const where = h('input', { 'aria-label': 'Dirección de la tele', placeholder: 'http://192.168.…', autocomplete: 'off', spellcheck: 'false' });
     const talk = async q => { const url = tele(where.value.trim()); if (!url) throw new Error('Copia la dirección tal como sale en la tele, en Ajustes › Desde el móvil.'); let a; try { a = JSON.parse((await http(url + '/api', { method: 'POST', text: JSON.stringify(q), timeout: 50000 })).text); } catch { throw new Error('La tele no responde. Deja el código QR en pantalla.'); } if (a.error) throw new Error(a.error); return a; };
     const safely = f => async () => { try { await f(); } catch (x) { toast(x.message); } };
-    return h('div', { class: 'box backup' }, h('h2', {}, 'Copiar los perfiles'), h('p', {}, 'Guarda perfiles, favoritos y lo que está a medias para llevarlos a otro aparato. No incluye claves ni addons.'),
+    return h('div', { class: 'box backup card2' }, h('h2', {}, 'Copiar los perfiles'), h('p', {}, 'Guarda perfiles, favoritos y lo que está a medias para llevarlos a otro aparato. No incluye claves ni addons.'),
       h('div', { class: 'actions' }, h('button', { onclick: out }, 'Guardar una copia'), load, file),
       native?.open ? [h('p', {}, 'O directamente con la tele: escribe la dirección que sale en ella, en Ajustes › Desde el móvil.'), where,
         h('div', { class: 'actions' }, h('button', { onclick: safely(async () => swap(store.checkDump(await decode((await talk({ action: 'backup' })).data)))) }, 'Traer de la tele'), h('button', { onclick: safely(async () => { await talk({ action: 'restore', value: await encode(store.dump()) }); toast('Perfiles enviados a la tele.'); }) }, 'Enviar a la tele'))]
@@ -746,22 +750,28 @@ function settings(mine, part) {
     people.idle = false;
     const p = { name: '', face: Object.keys(FACES)[store.profiles().length % 8], ...old }, only = old && !old.kid && store.profiles().filter(x => !x.kid).length === 1;
     const name = h('input', { value: p.name, maxlength: 20, placeholder: 'Nombre', 'aria-label': 'Nombre del perfil', autocomplete: 'off' }), big = h('div', { class: 'big' });
-    const faces = h('div', { class: 'faces' }), kinds = h('div', { class: 'swatches' }), pins = h('div', { class: 'box' });
+    const faces = h('div', { class: 'faces' }), kinds = h('div', { class: 'swatches' }), pins = h('div', { class: 'box' }), kidNote = h('p', { class: 'fine' });
+    const safe = h('section', { class: 'card2' }, h('h2', {}, 'PIN'), h('p', {}, 'Cuatro cifras para entrar en este perfil. Evita que los niños salgan del suyo.'), pins);
     const pickFace = id => { p.face = id; draw(); };
     faces.append(...Object.keys(FACES).map((id, i) => h('button', { 'data-id': id, 'aria-label': 'Dibujo ' + (i + 1), onclick: () => pickFace(id) }, face(id))));
     const file = tv ? null : h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) try { pickFace(await shrink(f)); } catch { toast('No se ha podido usar esa foto. Prueba con otra.'); } } });
     kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; else { delete p.limit; delete p.days; } draw(); } }, t)));
     // Administrador y horarios del perfil infantil.
     const adults = store.profiles().filter(x => !x.kid && x.id !== old?.id); if (p.admin == null) p.admin = store.profile().kid ? adults[0]?.id : store.profile().id;
-    const bosses = h('div', { class: 'swatches' }, adults.map(x => h('button', { type: 'button', 'data-v': x.id, onclick: () => { p.admin = x.id; draw(); } }, x.name))), bossNote = h('p', { class: 'fine' });
-    const today = h('div', { class: 'box' }), showToday = () => { const m = old?.kid ? store.limitToday(p) : null; today.replaceChildren(...(m == null ? [] : [h('p', {}, `Hoy le quedan ${Math.max(0, Math.round(m - store.usedToday(old.id) / 60))} min de vídeo.`), h('button', { type: 'button', onclick: () => { store.addUse(-1800, old.id); toast('30 minutos más para hoy.'); showToday(); } }, 'Dar 30 minutos más hoy')])); }; 
-    const timing = h('div', { class: 'box' }, h('h3', {}, 'Administrador'), h('p', {}, 'Es quien puede cambiar este perfil y dar más tiempo.'), bosses, bossNote, h('h3', {}, 'Vídeo al día'), dayPicker(p, showToday), today); showToday();
+    const bosses = h('div', { class: 'swatches bosses' }, adults.map(x => h('button', { type: 'button', 'data-v': x.id, onclick: () => { p.admin = x.id; draw(); } }, face(x.face), x.name))), bossNote = h('p', { class: 'fine' });
+    const today = h('div', { class: 'today' }), showToday = () => { const m = old?.kid ? store.limitToday(p) : null; if (today.hidden = m == null) return;
+      const seen = Math.max(0, store.usedToday(old.id) / 60), rest = Math.max(0, Math.ceil(m - store.usedToday(old.id) / 60));
+      today.replaceChildren(h('div', {}, h('small', {}, 'Hoy'), h('strong', {}, rest ? `Le ${rest === 1 ? 'queda' : 'quedan'} ${long(rest)}` : 'Ya no le queda tiempo'), h('span', { class: 'meter' }, h('i', { style: `width:${rest ? Math.max(2, Math.min(100, rest / (rest + seen) * 100)) : 0}%` }))),
+        h('button', { type: 'button', onclick: () => { store.addUse(Math.min(0, m * 60 - store.usedToday(old.id)) - 1800, old.id); toast('30 minutos más para hoy.'); showToday(); today.querySelector('button').focus({ preventScroll: true }); } }, 'Dar 30 min más')); };
+    const timing = [h('section', { class: 'card2' }, h('h2', {}, 'Tiempo de vídeo'), h('p', {}, 'Cuánto puede ver al día. Al acabarse, el vídeo se para.'), today, dayPicker(p, showToday)),
+      h('section', { class: 'card2' }, h('h2', {}, 'Administrador'), h('p', {}, 'Solo esta persona puede cambiar este perfil o dar más tiempo.'), bosses, bossNote)]; showToday();
     async function setPin() { const pin = await pinPad('Elige un PIN de 4 cifras', async () => ''); if (!pin) return; const again = await pinPad('Repite el PIN', async x => x === pin ? '' : 'No coincide con el primero.'); if (again) { p.pin = await lock(pin); draw(); } }
     function draw() {
-      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0)))); timing.hidden = !p.kid; [...bosses.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.admin)));
+      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0)))); timing.forEach(x => { x.hidden = !p.kid; }); safe.hidden = !!p.kid; kidNote.hidden = !p.kid; [...bosses.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.admin)));
       const boss = adults.find(x => x.id === p.admin); bossNote.textContent = boss && !boss.pin ? `${boss.name} no tiene PIN. Pónselo en su perfil: sin él, cualquiera puede entrar y cambiar esto.` : '';
       const held = pins.contains(document.activeElement);
-      pins.replaceChildren(...(p.kid ? [h('p', {}, 'Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.'), store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id && x.id !== p.admin) ? h('p', {}, 'Pon un PIN a los perfiles normales: sin él, se puede entrar en ellos.') : ''] : [h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]).filter(Boolean));
+      kidNote.replaceChildren('Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.', store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id && x.id !== p.admin) ? ' Pon también un PIN a los demás perfiles normales: sin él, se puede entrar en ellos.' : '');
+      pins.replaceChildren(...[h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]);
       for (const b of [...faces.children, ...kinds.children, ...pins.querySelectorAll('button')]) b.type = 'button'; // que no envíen el formulario
       if (held) pins.querySelector('button')?.focus({ preventScroll: true });
     }
@@ -771,10 +781,11 @@ function settings(mine, part) {
       toast(old ? 'Perfil guardado.' : 'Perfil creado.'); drawSide(); if (mineNow && wasKid !== store.kid()) return enterAs(p.id); listPeople(); people.querySelector('button').focus();
     }
     const erase = b => openMenu(b, 'Eliminar ' + p.name, 'Se borran sus favoritos, su «Seguir viendo» y sus ajustes. No se puede deshacer.', [['Cancelar', null], ['Eliminar perfil', () => { const now = p.id === store.profile().id; store.removeProfile(p.id); toast('Perfil eliminado.'); if (now) return enterAs(store.profiles().find(x => !x.kid).id); listPeople(); people.querySelector('button').focus(); }]]);
-    people.replaceChildren(h('form', { class: 'editor', onsubmit: save }, h('div', { class: 'who-is' }, big, name), h('h3', {}, 'Imagen'), faces,
-      tv ? h('p', { class: 'fine' }, 'Para poner una foto, guarda el perfil y escanea el código con el móvil.') : h('div', {}, file, h('button', { type: 'button', onclick: () => file.click() }, 'Elegir una foto')),
-      h('h3', {}, 'Tipo de perfil'), kinds, only ? h('p', { class: 'fine' }, 'Tiene que quedar al menos un perfil normal.') : null, pins, timing,
-      h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Guardar'), h('button', { type: 'button', onclick: () => { listPeople(); people.querySelector('button').focus(); } }, 'Cancelar'), old && !only ? h('button', { type: 'button', onclick: e => erase(e.currentTarget) }, 'Eliminar') : null)));
+    people.replaceChildren(h('form', { class: 'editor', onsubmit: save },
+      h('div', { class: 'cols' }, h('div', { class: 'cards2' }, h('section', { class: 'card2' }, h('h2', {}, old ? 'Perfil' : 'Perfil nuevo'), h('div', { class: 'who-is' }, big, name), h('h3', {}, 'Imagen'), faces,
+        tv ? h('p', { class: 'fine' }, 'Para poner una foto, guarda el perfil y escanea el código con el móvil.') : h('div', {}, file, h('button', { type: 'button', onclick: () => file.click() }, 'Elegir una foto')),
+        h('h3', {}, 'Tipo de perfil'), kinds, only ? h('p', { class: 'fine' }, 'Tiene que quedar al menos un perfil normal.') : null, kidNote), timing[1]), h('div', { class: 'cards2' }, safe, timing[0])),
+      h('div', { class: 'actions save' }, h('button', { class: 'main' }, 'Guardar'), h('button', { type: 'button', onclick: () => { listPeople(); people.querySelector('button').focus(); } }, 'Cancelar'), old && !only ? h('button', { type: 'button', onclick: e => erase(e.currentTarget) }, 'Eliminar perfil') : null)));
     draw(); if (tv) scrollTo(0, 0); (old ? people.querySelector('.faces button') : name).focus({ preventScroll: true });
   }
   if (kid) for (const k of Object.keys(panels)) if (!['personalizacion', 'versiones'].includes(k)) delete panels[k];
@@ -817,9 +828,18 @@ function comeBack(k) {
   scrollTo(0, k.y); view.querySelector('.hero')?.wake?.();
   if (el?.isConnected) { el.focus({ preventScroll: true }); if (tv && k.rows) nav.on.focus(el); }
 }
+// Perfil infantil con límite: cuánto vídeo le queda hoy, siempre a la vista junto a su dibujo.
+const leftBox = h('span', { class: 'quota', role: 'status' });
+function showLeft() {
+  const s = store.timeLeft(), m = Math.max(0, Math.ceil(s / 60)), t = [m >= 60 && Math.floor(m / 60) + ' h', (m % 60 || !m) && m % 60 + ' min'].filter(Boolean).join(' '), key = s === Infinity ? '' : t;
+  leftBox.hidden = !key; if (leftBox.dataset.t === key) return; leftBox.dataset.t = key; leftBox.classList.toggle('few', m <= 10);
+  leftBox.replaceChildren(...(m ? [h('span', {}, m === 1 ? 'Te queda' : 'Te quedan'), h('strong', {}, t)] : [h('strong', {}, 'Se acabó por hoy')]));
+}
+new MutationObserver(showLeft).observe(document.documentElement, { attributeFilter: ['class'] }); setInterval(showLeft, 15000); // al cerrar un vídeo, y al cambiar de día
 function drawSide() {
+  showLeft();
   const p = store.profile(), many = store.profiles().length > 1;
-  document.getElementById('side').replaceChildren(h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
+  document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
 function route() {
