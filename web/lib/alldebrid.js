@@ -78,9 +78,12 @@ export async function waitMagnet(id, onProgress = () => {}) {
 export async function magnetFiles(id) {
   const result = await call('/v4/magnet/files', [['id[]', String(id)]]);
   const magnet = (result.magnets || []).find(m => Number(m.id) === Number(id));
+  let fileIndex = 0;
   const flattenFiles = (nodes, prefix = '') => (nodes || []).flatMap(node => {
     const name = [prefix, node.n].filter(Boolean).join('/');
-    return node.e ? flattenFiles(node.e, name) : [{ name, size: node.s || 0, link: node.l || '', video: VIDEO_FILE.test(node.n || '') }];
+    if (node.e) return flattenFiles(node.e, name);
+    const file = { index: fileIndex++, name, size: node.s || 0, link: node.l || '', video: VIDEO_FILE.test(node.n || '') };
+    return [file];
   });
   return flattenFiles(magnet?.files).filter(file => file.video && file.link);
 }
