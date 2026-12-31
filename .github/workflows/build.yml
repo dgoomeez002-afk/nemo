@@ -68,9 +68,13 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
           printf '%s\n\n---\n\nAndroid TV: Nemo-AndroidTV.apk. Windows: Nemo-PC.exe (no se instala, se abre directamente). Mac con chip M1 o posterior: Nemo-Mac.dmg. Mac con Intel: Nemo-Mac-Intel.dmg. En Mac, la primera vez hay que permitirla en Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente.\n' "$(cat NOVEDADES.md)" > notas.md
-          gh release create "v1.0.${{ github.run_number }}" Nemo-AndroidTV.apk Nemo-PC.exe --target "$GITHUB_SHA" \
-            --title "Nemo 1.0.${{ github.run_number }}" \
-            --notes-file notas.md
+          # GitHub da a veces un error 500 al crear la versión: se borra lo que quede a medias y se repite.
+          V="v1.0.${{ github.run_number }}"
+          for n in 1 2 3 4 5; do
+            gh release create "$V" Nemo-AndroidTV.apk Nemo-PC.exe --target "$GITHUB_SHA" --title "Nemo 1.0.${{ github.run_number }}" --notes-file notas.md && exit 0
+            echo "Intento $n fallido"; sleep $((n * 20)); gh release delete "$V" --yes --cleanup-tag 2>/dev/null || true
+          done
+          exit 1
   # Va después y por su cuenta: a veces GitHub tarda en dar un Mac, y no debe frenar a los demás.
   mac:
     needs: publicar
@@ -94,4 +98,4 @@ jobs:
           npm run dist:mac -- --${{ matrix.npm }}
           mv dist/*.dmg ../${{ matrix.nombre }}
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-        run: gh release upload "v1.0.${{ github.run_number }}" ${{ matrix.nombre }} --clobber
+        run: for n in 1 2 3 4 5; do gh release upload "v1.0.${{ github.run_number }}" ${{ matrix.nombre }} --clobber && exit 0; sleep $((n * 20)); done; exit 1
