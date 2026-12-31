@@ -11,6 +11,7 @@ button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:70
 <header><h1>Configurar Nemo</h1><p>Lo que guardes aquí pasa a la tele al momento. Deja el código QR en pantalla hasta terminar.</p><p id="off" class="bad" role="alert" hidden>La tele no responde. Vuelve a abrir el código QR en Nemo y escanéalo otra vez.</p></header>
 <section><h2>AllDebrid</h2><p id="ad">Comprobando…</p><button id="adgo" hidden>Conectar AllDebrid</button><a id="adlink" class="btn" target="_blank" rel="noopener noreferrer" hidden>Abrir AllDebrid y confirmar</a></section>
 <section><h2>TMDB</h2><p id="tm">Comprobando…</p><a class="btn" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Abrir TMDB y copiar mi clave</a><form id="tmf"><input id="tmv" type="password" autocomplete="off" aria-label="Clave de TMDB" placeholder="Clave de TMDB"><button>Guardar clave</button></form></section>
+<section id="trakt"><h2>Trakt</h2><p id="tr">Opcional: recomendaciones, lo más visto del mes y comentarios. Pulsa «New Application», ponle de nombre Nemo y de «Redirect uri» <strong>urn:ietf:wg:oauth:2.0:oob</strong>. Después copia aquí las dos claves.</p><a class="btn" href="https://trakt.tv/oauth/applications" target="_blank" rel="noopener noreferrer">Crear mi aplicación en Trakt</a><form id="trf"><input id="tra" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Client ID" placeholder="Client ID"><input id="trb" type="password" autocomplete="off" aria-label="Client Secret" placeholder="Client Secret"><button>Guardar claves de Trakt</button></form></section>
 <section id="addons"><h2>Addons</h2><ul id="list"></ul>
 <a class="btn" href="https://pelis-addon.com/configure" target="_blank" rel="noopener noreferrer">Addon Recomendado</a>
 <form id="exf"><input id="exv" type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dirección del addon" placeholder="https://…/manifest.json"><button>Añadir addon</button></form><p id="exm" role="status"></p></section>
@@ -62,6 +63,10 @@ function form(f, input, out, action, done) {
 }
 form($('tmf'), $('tmv'), $('tm'), 'tmdb', () => 'Conectado. Ya puedes ver el catálogo.');
 form($('exf'), $('exv'), $('exm'), 'addon', s => s.added + ' añadido.');
+$('trf').onsubmit = async e => {
+  e.preventDefault(); const id = $('tra').value.trim(), code = $('trb').value.trim(), b = e.target.querySelector('button'); if (!id || !code) return say($('tr'), 'Faltan las dos claves.', 'bad');
+  b.disabled = true; say($('tr'), 'Comprobando…'); try { show(await ask({ action: 'trakt', value: JSON.stringify({ id, code }) })); $('tra').value = $('trb').value = ''; say($('tr'), 'Guardadas. En la tele, pulsa «Entrar con mi cuenta».', 'ok'); } catch (x) { say($('tr'), x.message, 'bad'); } b.disabled = false;
+};
 $('adgo').onclick = async () => {
   $('adgo').disabled = true;
   try { const r = await ask({ action: 'alldebrid' }); $('adlink').href = r.url; $('adlink').hidden = false; $('adgo').hidden = true; say($('ad'), 'Si te lo pide, el código es ' + r.pin + '. Confirma y vuelve a esta página.'); }

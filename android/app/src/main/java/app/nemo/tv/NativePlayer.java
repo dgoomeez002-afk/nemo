@@ -4,12 +4,15 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.view.Display;
 import android.view.View;
+import android.view.WindowManager;
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
 import androidx.media3.common.ColorInfo;
@@ -28,7 +31,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 import java.io.ByteArrayOutputStream;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -50,6 +55,7 @@ final class NativePlayer {
     private final Runnable ticker = new Runnable() { @Override public void run() { send(null, false); handler.postDelayed(this, 500); } };
     private ExoPlayer player;
     private int number;
+    private boolean rate;
 
     NativePlayer(Activity activity, PlayerView view, Listener listener) {
         this.activity = activity;
@@ -67,6 +73,7 @@ final class NativePlayer {
             Map<String, String> headers = headers(m.optJSONObject("headers"));
             release();
             number = m.optInt("n");
+            rate = m.optBoolean("rate");
             DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent("Nemo/1.0")
                 .setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers);
             // El búfer se ajusta a la memoria del aparato: en teles modestas, el de serie puede agotarla con vídeos 4K.
@@ -101,10 +108,39 @@ final class NativePlayer {
             case "fit": view.setResizeMode(a == 1 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : a == 2 ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT); break;
             case "audio": select(C.TRACK_TYPE_AUDIO, (int) a, (int) b); break;
             case "text": select(C.TRACK_TYPE_TEXT, (int) a, (int) b); break;
+            case "sub": subtitles((float) a, b > 0); break;
             case "stop": release(); break;
             default: break;
         }
         if (player != null) send(null, false);
+    }
+
+    private void subtitles(float size, boolean box) {
+        SubtitleView v = view.getSubtitleView();
+        if (v == null) return;
+        v.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * Math.max(.5f, Math.min(2f, size)));
+        v.setStyle(new CaptionStyleCompat(Color.WHITE, box ? 0xB3000000 : Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+    }
+
+    /** Pone la pantalla a la frecuencia del vídeo, o a un múltiplo, sin cambiar la resolución. */
+    private void matchRate(float fps) {
+        if (Build.VERSION.SDK_INT < 23 || !(fps > 10)) return;
+        Display d = activity.getWindowManager().getDefaultDisplay();
+        Display.Mode now = d.getMode(), best = null;
+        double off = .02;
+        for (Display.Mode m : d.getSupportedModes()) {
+            if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
+            double times = m.getRefreshRate() / fps, x = Math.round(times) < 1 ? 1 : Math.abs(times - Math.round(times)) / times;
+            if (x < off - .0005 || (best != null && x < off + .0005 && m.getRefreshRate() > best.getRefreshRate())) { off = Math.min(off, x); best = m; }
+        }
+        if (best != null) mode(best.getModeId());
+    }
+
+    private void mode(int id) {
+        WindowManager.LayoutParams p = activity.getWindow().getAttributes();
+        if (Build.VERSION.SDK_INT < 23 || p.preferredDisplayModeId == id) return;
+        p.preferredDisplayModeId = id;
+        activity.getWindow().setAttributes(p);
     }
 
     private void select(int type, int group, int track) {
@@ -119,6 +155,7 @@ final class NativePlayer {
         if (player == null) return;
         try {
             Format v = player.getVideoFormat();
+            if (rate && v != null && v.frameRate > 0) { rate = false; matchRate(v.frameRate); }
             JSONArray audio = new JSONArray(), text = new JSONArray();
             List<Tracks.Group> groups = player.getCurrentTracks().getGroups();
             for (int g = 0; g < groups.size(); g++) {
@@ -152,6 +189,8 @@ final class NativePlayer {
         view.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         if (player != null) player.release();
         player = null;
+        rate = false;
+        mode(0);
         synchronized (eyeLock) { stale = true; }
     }
 
