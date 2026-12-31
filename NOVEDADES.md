@@ -1,7 +1,1 @@
-- Siguiente episodio: el botón sale abajo a la derecha a falta de 3 minutos, aunque el addon tarde. Puedes pasar ya o cancelarlo.
-- Saltar introducción: más episodios con tiempos, ajustados a la duración de tu archivo, y ya no desaparece si el servicio tarda.
-- Temporadas: un solo botón en la tele y el PC en lugar de uno por temporada.
-- Vistos: marca un episodio o la temporada entera. Con OK mantenido, también todos hasta ese.
-- Mando: moverse rápido por los menús ya no pierde la selección de vista.
-- Perfil infantil con límite: el reproductor muestra junto a la hora el tiempo que le queda.
-- Ajustes › Personalización: puedes quitar AllDebrid del menú.
+- Temporadas: la lista se desplaza con el mando y siempre se ve la que estás eligiendo.
