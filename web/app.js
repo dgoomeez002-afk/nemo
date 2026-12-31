@@ -17,6 +17,7 @@ import { look, paper, trailer, tall, side as sideBar, LOOKS, WIDTHS, RADII, FOND
 import * as trakt from './lib/trakt.js';
 import * as enlace from './lib/enlace.js';
 import * as pad from './lib/pad.js';
+import { PHONE_MOVIL, TEXTO_BOTON } from './boton.js';
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
@@ -907,7 +908,7 @@ async function waitPin(p, mine) {
   return false;
 }
 
-const setupState = () => ({ trakt: trakt.ready(), tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name), profiles: store.profiles().map(({ id, name }) => ({ id, name })) });
+const setupState = () => ({ boton: { url: PHONE_MOVIL, text: TEXTO_BOTON }, trakt: trakt.ready(), tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name), profiles: store.profiles().map(({ id, name }) => ({ id, name })) });
 // Abre la página para el móvil (una por pantalla) y atiende lo que llega. Devuelve su dirección.
 let pairing = null;
 function pair(mine, changed, ready) {
@@ -943,15 +944,12 @@ function pair(mine, changed, ready) {
   return url;
 }
 
-// ENLACES del botón «Hacerlo con el móvil». Para usar otra página, cambia la dirección entre comillas (y sube CACHE en sw.js).
-// En el navegador del PC (detrás se le añade el código de cada vez):
-const PHONE = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/';
-// En el iPhone, en el navegador del móvil y en la APK del móvil:
-const PHONE_MOVIL = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/aqui';
+// La dirección y el texto del botón están en boton.js. Si es la página de Nemo, en el PC lleva detrás el código de cada vez; si es otra, se abre tal cual.
+const OURS = PHONE_MOVIL.endsWith('#/enlazar/aqui'), PHONE = PHONE_MOVIL.replace(/aqui$/, '');
 // Página del móvil: lo que se escribe aquí se guarda en el otro aparato.
 async function linkPage(mine, id = '', code = '') {
   const here2 = id === 'aqui'; if (here2 && store.kid()) return go('#/'); // desde el propio móvil: la misma página, guardando aquí
-  if (!here2 && !/^nemo-[a-z2-9]{20}$/.test(id) || !here2 && !/^[\w-]{43}$/.test(code)) return view.replaceChildren(note('Ese enlace no vale', 'Vuelve a pulsar «Hacerlo con el móvil» en el otro aparato.', link('#/', 'Ir al inicio', 'main')));
+  if (!here2 && !/^nemo-[a-z2-9]{20}$/.test(id) || !here2 && !/^[\w-]{43}$/.test(code)) return view.replaceChildren(note('Ese enlace no vale', `Vuelve a pulsar «${TEXTO_BOTON}» en el otro aparato.`, link('#/', 'Ir al inicio', 'main')));
   let line = null; view.replaceChildren(busy('Conectando con el otro aparato…'));
   if (here2) {
     pair(mine, () => {}, 'aqui'); const me = Object.assign(pairing, { line: { stop() {} }, n: 0, out: new Map() });
@@ -1176,10 +1174,9 @@ function settings(mine, part) {
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
-  // En el PC y en el navegador, el botón con el enlace para hacerlo con el móvil. La dirección es PHONE.
-  // Es el mismo para todos: en la tele abre su apartado «Desde el móvil», en el móvil PHONE_MOVIL, y en el navegador del PC PHONE.
+  // El botón de boton.js. En la tele abre su apartado «Desde el móvil», y la página que sale ahí lleva el mismo botón.
   // De momento solo en la web y en la APK: para ponerlo también en el programa de PC y Mac, quita «native?.desk ||».
-  const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), 'Hacerlo con el móvil') : null) : hand || twoUp() ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, onclick: e => { if (PHONE_MOVIL.endsWith('#/enlazar/aqui')) { e.preventDefault(); go(new URL(PHONE_MOVIL).hash); } } }, icon('phone'), 'Hacerlo con el móvil') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+  const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), TEXTO_BOTON) : null) : !OURS ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, target: '_blank', rel: 'noopener noreferrer' }, icon('phone'), TEXTO_BOTON) : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), TEXTO_BOTON) : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }
@@ -1187,7 +1184,7 @@ function settings(mine, part) {
       if (tab) { tab.opener = null; tab.location.replace(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? pairing.url : pairing.url.replace(/^[^#]*/, location.href.replace(/#.*/, ''))); } else window.open(pairing.url, '_blank');
       toast('Enlace abierto. Deja Ajustes abierto hasta terminar.');
     } catch (x) { tab?.close(); toast(x.message); } b.disabled = false;
-  } }, icon('phone'), 'Hacerlo con el móvil') : null;
+  } }, icon('phone'), TEXTO_BOTON) : null;
   // ---------- Trakt ----------
   const trBox = h('div', { class: 'box' });
   function trDraw() {
@@ -1256,7 +1253,7 @@ function settings(mine, part) {
       h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]; }],
     addons: ['Fuentes', () => [h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
       h('div', { class: 'addrow' }, form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
-        byPhone()), mobile, addonList), // el enlace «Hacerlo con el móvil», junto a «Añadir»
+        byPhone()), mobile, addonList), // el botón de boton.js, junto a «Añadir»
       h('section', {}, h('h2', {}, 'Cómo se ven las fuentes'), lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente.', true), choose('src.pos', 'Posición de las etiquetas', 'Calidad, idioma y tamaño.', [['arriba', 'Arriba'], ['abajo', 'Abajo']], 'arriba'), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre.', false, { after: v => v && ext.logos() })))]],
     ...names4,
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people, lines(sw('remember', 'Recordar el último perfil', 'Al abrir Nemo entra solo en él, si no tiene PIN.', false, { shared: true }))); }],

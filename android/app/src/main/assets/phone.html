@@ -15,8 +15,8 @@ button,.btn{background:#eab558;border-color:#eab558;color:#241703;font-weight:70
 <section id="addons"><h2>Addons</h2><ul id="list"></ul>
 <a class="btn" href="https://pelis-addon.com/configure" target="_blank" rel="noopener noreferrer">Addon Recomendado</a>
 <form id="exf"><input id="exv" type="text" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Dirección del addon" placeholder="https://…/manifest.json"><div class="two"><button>Añadir addon</button>
-<!-- ENLACE del botón «Hacerlo con el móvil» de esta página: cambia la dirección entre comillas. -->
-<a class="btn" id="otra" href="https://dgoomeez002-afk.github.io/nemo/#/enlazar/aqui" target="_blank" rel="noopener noreferrer">Hacerlo con el móvil</a></div></form><p id="exm" role="status"></p></section>
+<!-- La dirección y el texto de este botón llegan de web/boton.js -->
+<a class="btn" id="otra" target="_blank" rel="noopener noreferrer" hidden></a></div></form><p id="exm" role="status"></p></section>
 <section id="perfiles" hidden><h2>Foto de perfil</h2><p>Elige un perfil de la tele y una foto. Solo se guarda en la tele.</p><select id="who" aria-label="Perfil"></select><input id="pic" type="file" accept="image/jpeg,image/png,image/webp" hidden><button id="picgo">Elegir foto</button><p id="picm" role="status"></p></section>
 <section id="copiar" hidden><h2>Copiar los perfiles</h2><p>Favoritos, lo que está a medias y ajustes de cada perfil. No incluye claves ni addons. Se abre Nemo en este móvil para confirmar.</p><button id="toPhone">De la tele a este móvil</button><button id="toTv">De este móvil a la tele</button><p id="copm" role="status"></p></section>
 <script>
@@ -33,6 +33,7 @@ function show(s) {
   if (s.alldebrid) { say($('ad'), 'Conectado.', 'ok'); $('adgo').hidden = $('adlink').hidden = true; }
   else if ($('adlink').hidden) { say($('ad'), 'Se confirma en la web de AllDebrid, sin escribir tu contraseña aquí.'); $('adgo').hidden = false; }
   if (s.tmdb) say($('tm'), 'Conectado. Pega otra clave si quieres cambiarla.', 'ok'); else if (!$('tm').className) say($('tm'), 'Da carátulas, sinopsis y temporadas.');
+  if (s.boton) { $('otra').href = s.boton.url; $('otra').textContent = s.boton.text; $('otra').hidden = false; }
   $('list').replaceChildren(...s.addons.map(n => { const li = document.createElement('li'); li.textContent = n; return li; }));
   const all = s.profiles || [], k = JSON.stringify(all); $('perfiles').hidden = $('copiar').hidden = !all.length;
   if ($('who').dataset.k !== k) { const was = $('who').value; $('who').dataset.k = k; $('who').replaceChildren(...all.map(p => new Option(p.name, p.id))); if (all.some(p => p.id === was)) $('who').value = was; }

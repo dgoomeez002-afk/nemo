@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Comprobar que el código no tiene errores de escritura
-        run: for f in web/app.js web/lib/*.js; do node --check --input-type=module < "$f" || { echo "::error file=$f::Hay un error de escritura en $f"; exit 1; }; done
+        run: for f in web/app.js web/boton.js web/lib/*.js; do node --check --input-type=module < "$f" || { echo "::error file=$f::Hay un error de escritura en $f"; exit 1; }; done
       - run: node --test tests/unit.test.mjs
   android:
     needs: pruebas
