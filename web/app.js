@@ -4,7 +4,8 @@ import { encode, decode, tele } from './lib/backup.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
-import { fileUrl } from './lib/web-media.js';
+import { fileUrl, torrentUrl, releaseTorrentUrl } from './lib/web-media.js';
+import * as torrent from './lib/torrent.js';
 import * as ext from './lib/addons.js';
 import { play, closePlayer, backPlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
@@ -19,7 +20,7 @@ const view = document.getElementById('view'), enc = encodeURIComponent, tv = onT
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
-const tabs = [['#/buscar', 'Buscar', 'narrow', 'search'], ['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow', 'gear']];
+const tabs = [['#/buscar', 'Buscar', 'narrow', 'search'], ['#/torrent', 'Torrents', 'narrow', 'download'], ['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow', 'gear']];
 let turn = 0, unique = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
 const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async', class: cls, onerror: e => e.target.remove() }) : null;
@@ -810,6 +811,47 @@ function colorPicker() {
 }
 
 const TMDB_KEY = 'https://www.themoviedb.org/settings/api';
+// ---------- torrents: solo navegador web ----------
+async function torrentPage(mine) {
+  if (native) return view.replaceChildren(h('h1', {}, 'Torrents'), note('Disponible en la web', 'La lectura de torrents está limitada a la versión web de Nemo.'));
+  const magnet = h('input', { type: 'text', inputmode: 'url', autocomplete: 'off', placeholder: 'magnet:?xt=urn:btih:…', 'aria-label': 'Enlace magnet' });
+  const pick = h('input', { type: 'file', accept: '.torrent,application/x-bittorrent', hidden: true });
+  const status = h('p', { class: 'fine', role: 'status' }, 'Pega un magnet o selecciona un archivo .torrent.');
+  const filesBox = h('div', { class: 'stack' });
+  const stop = h('button', { hidden: true, onclick: () => { torrent.stopTorrent(); filesBox.replaceChildren(); stop.hidden = true; status.textContent = 'Torrent detenido.'; } }, 'Detener torrent');
+  const showFiles = files => {
+    filesBox.replaceChildren(h('section', { class: 'opts' }, h('h2', {}, 'Vídeos encontrados'), ...files.map(f =>
+      h('button', { class: 'opt', onclick: () => {
+        const url = torrentUrl(f), title = f.name.split('/').pop().replace(/\.[^.]+$/, '');
+        play({ url, file: true, torrent: true, title, key: 'torrent:' + f.path + ':' + f.length,
+          quality: quality({ name: f.name }).res, info: { title, hidden: true },
+          onclose: () => { releaseTorrentUrl(url); torrent.stopTorrent(); } });
+      } }, h('strong', {}, f.path || f.name), h('small', {}, size(f.length))))));
+  };
+  const load = async source => {
+    if (!source) return;
+    if (!torrent.supported()) { status.textContent = 'Este navegador no dispone de WebRTC.'; return; }
+    filesBox.replaceChildren(); stop.hidden = true; status.textContent = 'Conectando con el torrent y leyendo sus metadatos…';
+    try {
+      const result = await torrent.addTorrent(source, s => {
+        if (mine !== turn) return;
+        const rate = s.speed ? ' · ' + size(s.speed) + '/s' : '';
+        status.textContent = s.error || s.warning || ('Descargado ' + size(s.downloaded) + ' · ' + s.peers + ' peers' + rate);
+      });
+      if (mine !== turn) { torrent.stopTorrent(); return; }
+      stop.hidden = false; status.textContent = result.files.length + ' vídeo(s) disponibles. La reproducción descarga los bloques que necesita.';
+      showFiles(result.files);
+    } catch (e) { if (mine === turn) status.textContent = e.message || 'No se ha podido abrir el torrent.'; }
+  };
+  const form = h('form', { class: 'line', onsubmit: e => { e.preventDefault(); load(magnet.value.trim()); } }, magnet, h('button', { class: 'main' }, 'Abrir magnet'));
+  pick.addEventListener('change', () => { const f = pick.files?.[0]; pick.value = ''; if (f) load(f); });
+  view.replaceChildren(h('h1', {}, 'Torrents'),
+    h('section', {}, h('h2', {}, 'Enlace magnet'), h('p', {}, 'Pega un enlace magnet para buscar el torrent.'), form),
+    h('section', {}, h('h2', {}, 'Archivo .torrent'), pick, h('button', { class: 'main', onclick: () => pick.click() }, icon('file'), 'Seleccionar archivo .torrent')),
+    h('section', {}, status, stop), filesBox,
+    h('p', { class: 'fine' }, 'Limitación del navegador: WebTorrent usa WebRTC. Solo encontrará peers compatibles con WebTorrent; los clientes BitTorrent tradicionales que usan únicamente TCP/UDP no se conectarán.'));
+}
+
 function settings(mine, part) {
   const again = () => mine === turn && settings(mine, part);
   const adBox = h('div', { class: 'box' });
@@ -1013,6 +1055,7 @@ function drawTabs() {
 function route() {
   closePlayer(); closeMenu(false); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
   const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  if (here?.page === 'torrent' && p !== 'torrent') torrent.stopTorrent();
   const known = history.state?.n, n = known ?? ++serial, back = known != null && here && known < here.n; serial = Math.max(serial, n);
   if (known == null) { history.replaceState({ n }, ''); for (const k of kept.keys()) if (k > n) kept.delete(k); }
   here = { n, page: p, hash: location.hash };
@@ -1022,7 +1065,7 @@ function route() {
   if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, universo: worldPage, buscar: search, lista: list, t: detail, torrent: torrentPage, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 globalThis.__back = () => { const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
