@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http: https: blob:; img-src http: https: data:; media-src http: https: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' http: https: blob:; img-src http: https: data:; media-src http: https: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#08191f">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,7 +16,8 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header id="bar"><a class="brand" href="#/" tabindex="-1"><svg viewBox="0 0 124 124" aria-hidden="true"><path d="M66 60C60 30 78 12 98 17" fill="none" stroke="var(--fin)" stroke-width="5" stroke-linecap="round"/><circle cx="103" cy="20" r="17" fill="#ffd36b" opacity=".25"/><circle cx="103" cy="20" r="9" fill="#ffd36b"/><path d="M34 78 9 55q-5 23 4 27-9 5-3 28z" fill="var(--fin)"/><path d="M58 48q-3-18-22-20 3 15 6 26z" fill="var(--fin)"/><path d="M27 80c4-25 25-38 47-38 24 0 41 16 42 36 1 22-18 38-43 38-23 0-42-14-46-36z" fill="var(--fish)"/><path d="M57 82q-17 1-20 16 17 3 25-7z" fill="var(--fin)"/><circle cx="85" cy="70" r="14" fill="#fff"/><circle cx="89" cy="70" r="7.5" fill="#0a1c22"/><circle cx="91.5" cy="67" r="2.5" fill="#fff"/><path d="M113 88q-13 12-29 6" fill="none" stroke="#0a1c22" stroke-width="4.5" stroke-linecap="round"/></svg>Nemo</a><nav id="nav" aria-label="Secciones"></nav><div id="side"></div></header>
+<header id="bar"><a class="brand" href="#/" tabindex="-1"><svg viewBox="0 0 124 124" aria-hidden="true"><path d="M66 60C60 30 78 12 98 17" fill="none" stroke="var(--fin)" stroke-width="5" stroke-linecap="round"/><circle cx="103" cy="20" r="17" fill="#ffd36b" opacity=".25"/><circle cx="103" cy="20" r="9" fill="#ffd36b"/><path d="M34 78 9 55q-5 23 4 27-9 5-3 28z" fill="var(--fin)"/><path d="M58 48q-3-18-22-20 3 15 6 26z" fill="var(--fin)"/><path d="M27 80c4-25 25-38 47-38 24 0 41 16 42 36 1 22-18 38-43 38-23 0-42-14-46-36z" fill="var(--fish)"/><path d="M57 82q-17 1-20 16 17 3 25-7z" fill="var(--fin)"/><circle cx="85" cy="70" r="14" fill="#fff"/><circle cx="89" cy="70" r="7.5" fill="#0a1c22"/><circle cx="91.5" cy="67" r="2.5" fill="#fff"/><path d="M113 88q-13 12-29 6" fill="none" stroke="#0a1c22" stroke-width="4.5" stroke-linecap="round"/></svg><span>Nemo</span></a><nav id="nav" aria-label="Secciones"></nav><div id="side"></div></header>
+<div id="wash" aria-hidden="true"></div>
 <div id="stage" aria-hidden="true"></div>
 <div id="spot" aria-live="polite"></div>
 <main id="view"></main>

@@ -23,7 +23,7 @@ const FITS = ['Original (con bandas negras)', 'Ampliada (recorta los bordes)', '
 export function play(media) {
   if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
-  const past = store.progress(media.key), from = past && !past.done ? past.pos : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
+  const past = store.progress(media.key), from = past && !past.done ? Math.max(0, past.pos - store.pref('play.back', 0)) : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
   let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false;
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
   ({ speed, sleep, sleepAt, fit } = { speed, sleep, sleepAt, fit, ...media.carry });
@@ -55,6 +55,7 @@ export function play(media) {
   const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
   const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, skip, upBox, sheet, problem);
+  if (!store.pref('play.info', true)) box.classList.add('noinfo'); if (!store.pref('src.tags', true)) badges.hidden = true;
   document.body.append(box); document.documentElement.classList.add('playing');
   const here = () => native?.load ? androidEngine(state) : deskEngine(state, box);
   let screen = media.carry?.cast || null, engine = screen ? castEngine(state, screen, media, media.carry.attached) : here();
@@ -88,10 +89,13 @@ export function play(media) {
   // ---------- audio y subtítulos de la serie ----------
   const keep = v => { if (memory) store.setTracks(memory, v); };
   const same = (list, want) => list.find(t => t.lang === want.lang && t.label === want.label) || list.find(t => t.lang && t.lang === want.lang);
+  // Primero, lo recordado de la serie; si no hay, el idioma elegido en Ajustes.
+  const SAME = { spa: 'es', eng: 'en', cat: 'ca', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', jpn: 'ja', kor: 'ko' }, short = l => { const x = String(l || '').toLowerCase().split(/[-_]/)[0]; return SAME[x] || x; };
   function recall() {
-    if (!memory || (heard && read)) return;
-    const want = store.tracks(memory);
-    if (!heard && s.audio.length) { heard = true; const t = want.audio && same(s.audio, want.audio); if (t && !t.on) engine.audio(t); }
+    if (heard && read) return;
+    const want = { ...(memory ? store.tracks(memory) : {}) }, la = store.pref('lang.audio', ''), lt = store.pref('lang.text', '');
+    if (!want.text && lt) want.text = lt === 'off' ? { off: true } : { lang: (s.text.find(t => short(t.lang) === lt && !t.forced) || outer.find(x => short(x.lang) === lt) || {}).lang || lt, outer: !s.text.some(t => short(t.lang) === lt && !t.forced) && outer.some(x => short(x.lang) === lt) };
+    if (!heard && s.audio.length) { heard = true; const t = want.audio ? same(s.audio, want.audio) : la && (s.audio.find(x => x.on && short(x.lang) === la) || s.audio.find(x => short(x.lang) === la)); if (t && !t.on) engine.audio(t); }
     if (!read && (s.text.length || (s.dur && (want.text?.outer || now() > from + 3)))) {
       read = true; const w = want.text; if (!w || sub) return;
       if (w.off) { if (s.text.some(t => t.on)) engine.text(null); return; }
@@ -179,7 +183,7 @@ export function play(media) {
 
   // ---------- buscar con miniaturas ----------
   const pics = new Map(); let eye = null, busy = false, want = null;
-  const canShow = () => !/\.m3u8(\?|$)/i.test(url) && !screen && !(native?.load && s.w > 1920); // en 4K la tele necesita el decodificador entero para el vídeo
+  const canShow = () => store.pref('play.thumbs', true) && !/\.m3u8(\?|$)/i.test(url) && !screen && !(native?.load && s.w > 1920); // en 4K la tele necesita el decodificador entero para el vídeo
   async function photos(t) {
     want = t; if (busy) return; busy = true;
     while (want != null && !closed && mode === 'scrub') {
@@ -306,13 +310,7 @@ export function play(media) {
   globalThis.__media = a => ({ toggle, play: engine.play, pause: engine.pause, next: () => scrub(30), prev: () => scrub(-30) }[a]?.());
 
   // ---------- otros reproductores, errores y cierre ----------
-  async function external() {
-    engine.pause();
-    if (native?.open) { if (await native.open(url, media.title)) toast('No hay otro reproductor instalado. Prueba con VLC.'); return; }
-    if (iOS) return location.assign('vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url));
-    const u = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${media.title.replace(/[\r\n]/g, ' ')}\n${url}\n`], { type: 'audio/x-mpegurl' }));
-    h('a', { href: u, download: 'nemo.m3u' }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
-  }
+  const external = () => { engine.pause(); return openOut(url, media.title); };
   function copy() { navigator.clipboard.writeText(url).then(() => toast('Enlace copiado.'), () => toast('No se ha podido copiar.')); }
   // Prueba para saber si este vídeo se podría ver aquí sin otro reproductor.
   async function check() {
@@ -339,6 +337,7 @@ export function play(media) {
     if (!moving && stay) showBar(x => play({ ...x.media, carry: { speed, sleep: 0, sleepAt: 0, fit, cast: x.device, attached: true } }));
     if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
+    if (!moving && s.dur && (s.ended || now() / s.dur > .92) && media.info?.id) dispatchEvent(new CustomEvent('nemo:seen', { detail: media.info }));
   }
   box.close = close; box.back = goBack;
   box.remote = { state: () => ({ ...s, pos: now() }), cmd: (n, a, b) => { if (n === 'audio' || n === 'text') { const t = s[n].find(x => x.g === a && x.t === b) || null; n === 'text' && t && (sub = null); engine[n](t); } else if (n === 'seek') seek(a); else if (n === 'stop') close(); else if (n === 'play' || n === 'pause') { engine[n](); wake(); } else if (n === 'speed') { speed = a; engine.speed(a); } } };
@@ -347,6 +346,13 @@ export function play(media) {
   const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); if (looked) recut(); } }, () => {});
+}
+// En el reproductor que tenga el aparato: VLC en el iPhone, y en un ordenador sin la app, una lista que se abre con doble clic.
+export async function openOut(url, title) {
+  if (native?.open) { if (await native.open(url, title)) toast('No hay otro reproductor instalado. Prueba con VLC.'); return; }
+  if (iOS) return location.assign('vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url));
+  const u = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${String(title).replace(/[\r\n]/g, ' ')}\n${url}\n`], { type: 'audio/x-mpegurl' }));
+  h('a', { href: u, download: 'nemo.m3u' }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
 }
 export const closePlayer = () => { const o = document.querySelector('.player'); o?.close(); return !!o; };
 export const backPlayer = () => { const o = document.querySelector('.player'); o?.back(); return !!o; };

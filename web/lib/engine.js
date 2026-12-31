@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { native } from './http.js';
 import { label } from './quality.js';
+import { pref } from './store.js';
 
 const names = (() => { try { return new Intl.DisplayNames('es', { type: 'language', fallback: 'none' }); } catch { return null; } })();
 export function language(code) {
@@ -26,7 +27,7 @@ export function androidEngine(on) {
   globalThis.__player = s => (s.n ?? n) === n && on({ ...s, codec: codec(s.mime), res: label(s.w, s.h), audio: s.audio.map(track), text: s.text.map(track) });
   const cmd = (name, a = 0, b = 0) => native.player(name, a, b);
   return {
-    load: (url, pos, headers) => native.load(JSON.stringify({ n, url, pos, headers })),
+    load: (url, pos, headers) => { native.load(JSON.stringify({ n, url, pos, headers, rate: pref('play.rate', false) })); cmd('sub', pref('sub.size', 1), pref('sub.back', false) ? 1 : 0); },
     play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i),
     audio: t => cmd('audio', t.g, t.t), text: t => t ? cmd('text', t.g, t.t) : cmd('text', -1),
     destroy() { cmd('stop'); globalThis.__player = () => {}; },

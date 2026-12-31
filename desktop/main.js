@@ -1,7 +1,8 @@
-import { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as media from './media.js';
@@ -10,6 +11,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(HERE,
 const isWeb = u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
 protocol.registerSchemesAsPrivileged([{ scheme: 'nemo', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.commandLine.appendSwitch('disable-features', 'AutoupgradeMixedContent'); // vídeos http de tu red local
+// Ajustes del programa: se leen antes de abrir la ventana.
+const PREFS = path.join(app.getPath('userData'), 'programa.json'); let prefs = {}; try { prefs = JSON.parse(readFileSync(PREFS, 'utf8')) || {}; } catch { /* primera vez */ }
+if (prefs.gl) app.commandLine.appendSwitch('use-angle', 'gl');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const mine = e => { if (!e.senderFrame?.url.startsWith('nemo://app/')) throw new Error('Origen no permitido'); };
@@ -36,6 +40,19 @@ ipcMain.handle('media-open', async (e, o) => { mine(e); try { return await media
 ipcMain.handle('media-close', (e, id) => { mine(e); media.close(id); });
 ipcMain.handle('media-frame', async (e, { url, second, headers }) => { mine(e); try { return { status: 200, text: await media.frame(url, second, headers) }; } catch { return { status: 0, text: '' }; } });
 app.on('will-quit', media.closeAll);
+// Bandeja, icono y OpenGL.
+let win = null, tray = null, leaving = false; app.on('before-quit', () => { leaving = true; });
+const picture = () => nativeImage.createFromPath(path.join(WEB, prefs.icon ? `icons/i-${prefs.icon}.png` : 'icons/512.png'));
+function dress() {
+  const i = picture(); if (i.isEmpty() || !win) return; if (process.platform === 'darwin') app.dock?.setIcon(i); else win.setIcon(i);
+  if (!prefs.tray) { tray?.destroy(); tray = null; return; }
+  const small = i.resize({ width: process.platform === 'darwin' ? 18 : 32 }), open = () => { win.show(); win.focus(); }; if (tray) return tray.setImage(small);
+  tray = new Tray(small); tray.setToolTip('Nemo'); tray.on('click', open); tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Abrir Nemo', click: open }, { label: 'Salir', click: () => app.quit() }]));
+}
+ipcMain.handle('desk', (e, k, v) => {
+  mine(e); if (!({ tray: v => typeof v === 'boolean', gl: v => typeof v === 'boolean', icon: v => ['', 'azul', 'esmeralda', 'rosa', 'cobre', 'grafito'].includes(v) }[k]?.(v)) || (prefs[k] || (k === 'icon' ? '' : false)) === v) return;
+  prefs[k] = v; try { writeFileSync(PREFS, JSON.stringify(prefs)); } catch { /* sin permiso */ } dress();
+});
 // Abre el vídeo en el programa que Windows tenga para listas .m3u (por ejemplo, VLC).
 ipcMain.handle('open', async (e, { url, title }) => {
   mine(e); if (!isWeb(url)) return 'Enlace no válido';
@@ -91,11 +108,14 @@ app.whenReady().then(async () => {
   });
   Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null); // en Mac, sin menú no van Cmd+C ni Cmd+Q
   const w = new BrowserWindow({ width: 1280, height: 800, minWidth: 420, minHeight: 500, backgroundColor: '#08191f', show: !smoke, autoHideMenuBar: true, icon: path.join(WEB, 'icons/512.png'),
-    webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, additionalArguments: ['--nemo-version=' + app.getVersion()], sandbox: true, nodeIntegration: false } });
+    webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, additionalArguments: ['--nemo-version=' + app.getVersion(), '--nemo-desk=' + Buffer.from(JSON.stringify(prefs)).toString('base64')], sandbox: true, nodeIntegration: false } });
   w.webContents.setWindowOpenHandler(({ url }) => { if (isWeb(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('nemo://app/')) e.preventDefault(); });
   w.webContents.session.setPermissionRequestHandler((_, perm, ok) => ok(['fullscreen', 'clipboard-sanitized-write'].includes(perm)));
-  app.on('second-instance', () => { if (w.isMinimized()) w.restore(); w.focus(); });
+  // YouTube solo deja ver un tráiler a quien dice qué página lo enseña: se le da la de Nemo.
+  w.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, ok) => ok({ requestHeaders: { ...d.requestHeaders, Referer: 'https://dgoomeez002-afk.github.io/nemo/' } }));
+  win = w; if (!smoke) dress(); w.on('close', e => { if (prefs.tray && tray && !leaving) { e.preventDefault(); w.webContents.executeJavaScript('globalThis.__media?.("pause")').catch(() => {}); w.hide(); } });
+  app.on('second-instance', () => { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }); app.on('activate', () => w.show());
   await w.loadURL('nemo://app/index.html');
   if (smoke) {
     await new Promise(r => setTimeout(r, 3000));

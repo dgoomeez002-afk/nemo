@@ -14,7 +14,7 @@ export async function install(raw) {
   const url = cleanUrl(raw), { data: m } = await json(url);
   if (!m?.id || !m.name || !Array.isArray(m.resources)) throw new Error('Esa dirección no es un addon válido.');
   if (m.behaviorHints?.configurationRequired) throw new Error('Este addon se configura antes en su web. Pega aquí la dirección que te dé.');
-  const manifest = { id: m.id, name: m.name, version: m.version, description: m.description, types: m.types || [], idPrefixes: m.idPrefixes, resources: m.resources, catalogs: m.catalogs || [] };
+  const manifest = { id: m.id, name: m.name, version: m.version, description: m.description, types: m.types || [], idPrefixes: m.idPrefixes, resources: m.resources, catalogs: m.catalogs || [], logo: m.logo };
   await setSecret('addons', [...addons().filter(a => a.url !== url), { url, manifest }]);
   return manifest;
 }
@@ -36,8 +36,13 @@ const get = async (a, ...p) => { const { status, text } = await http(base(a.url)
 
 const extras = c => (c.extra || []).concat((c.extraSupported || []).map(name => ({ name, isRequired: (c.extraRequired || []).includes(name) })));
 const item = m => ({ type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
+const KIND = { movie: 'Películas', series: 'Series', channel: 'Canales', tv: 'Televisión' };
+// Cada fila: nombre, cómo pedir una página, clave para elegirla en Ajustes y tipo.
 const row = (test, extra, type) => addons().flatMap(a => a.manifest.catalogs.filter(c => (!type || c.type === type) && test(extras(c))).map(c =>
-  [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async () => ((await get(a, 'catalog', c.type, c.id, extra)).metas || []).map(item)]));
+  [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async (page = 1) => {
+    if (page > 1 && !extras(c).some(e => e.name === 'skip')) return [];
+    const ex = page > 1 ? { ...extra, skip: (page - 1) * 100 } : extra; return ((await get(a, 'catalog', c.type, c.id, ex)).metas || []).map(item);
+  }, `${a.manifest.id}/${c.type}/${c.id}`, KIND[c.type] || c.type]));
 export const rows = type => row(x => !x.some(e => e.isRequired), undefined, type);
 export const searchRows = q => row(x => x.some(e => e.name === 'search') && !x.some(e => e.isRequired && e.name !== 'search'), { search: q });
 
@@ -54,6 +59,8 @@ export async function meta(type, id) {
   }
   return null;
 }
+// El logotipo no se guardaba en los addons instalados antes: se pide una vez.
+export async function logos() { let some = false; const l = await Promise.all(addons().map(async a => { if (a.manifest.logo !== undefined) return a; try { const { data } = await json(a.url); some = true; return { ...a, manifest: { ...a.manifest, logo: data.logo || '' } }; } catch { return a; } })); if (some) await setSecret('addons', l); }
 export const streamAddons = (type, id) => addons().filter(a => supports(a.manifest, 'stream', type, id));
 // Las fuentes de un título se guardan diez minutos: volver atrás y entrar no repite la consulta.
 const kept = new Map();

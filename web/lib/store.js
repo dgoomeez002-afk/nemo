@@ -3,7 +3,7 @@
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
-let secrets = { tmdb: '', alldebrid: '', addons: [] };
+let secrets = { tmdb: '', alldebrid: '', addons: [], trakt: null };
 let cryptoKey = null;
 export const encrypted = () => !!cryptoKey;
 
@@ -64,7 +64,7 @@ export function saveProfile(p) {
 export function removeProfile(id) {
   const rest = profiles().filter(p => p.id !== id), next = rest.find(p => !p.kid)?.id;
   write('nemo.profiles', rest.map(p => p.kid && p.admin === id ? { ...p, admin: next } : p));
-  for (const n of ['list', 'progress', 'prefs', 'tracks', 'used']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+  for (const n of ['list', 'progress', 'prefs', 'tracks', 'used', 'seen', 'votes']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
 }
 // Tiempo de vídeo de hoy en un perfil infantil con límite (minutos al día). Infinity si no tiene.
 const today = () => new Date().toLocaleDateString('sv');
@@ -82,7 +82,7 @@ export function setTracks(id, v) { const all = read(own('tracks'), {}), old = al
 
 // ---------- copia de los perfiles, para otro aparato ----------
 // No lleva claves, cuentas ni addons. El tamaño de la interfaz es de cada aparato y tampoco va.
-const PARTS = ['list', 'progress', 'prefs', 'tracks', 'seen'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const PARTS = ['list', 'progress', 'prefs', 'tracks', 'seen', 'votes'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
 export function dump() {
   const data = {};
   for (const { id } of profiles()) {
@@ -104,7 +104,7 @@ export function checkDump(o) {
     const d = o.data[id || '-'] || {}, obj = v => plainObject(v) ? v : {};
     data[id || '-'] = { list: (Array.isArray(d.list) ? d.list : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000),
       progress: Object.fromEntries(Object.entries(obj(d.progress)).filter(([, x]) => plainObject(x) && x.pos >= 0 && x.dur > 0 && x.at > 0).slice(0, 400)),
-      prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))),
+      prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))), votes: Object.fromEntries(Object.entries(obj(d.votes)).filter(([, v]) => v >= 1 && v <= 10).slice(0, 2000)),
       seen: Object.fromEntries(Object.entries(obj(d.seen)).filter(([, v]) => plainObject(v)).slice(0, 1000).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([, x]) => x === 0 || x === 1))])) };
   }
   return { nemo: 1, profiles: people, data };
@@ -170,4 +170,11 @@ export function following() {
 export const opened = (id, label) => { const [, s, e] = /^T(\d+) E(\d+)$/.exec(label) || []; return Object.entries(read(own('seen'), {})[id] || {}).some(([k, v]) => v && k.endsWith(`:${s}:${e}`)) || recent().some(x => x.id === id && String(x.sub || '').split(' · ')[0] === label); };
 export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
 export const setPref = (k, v) => write(own('prefs'), { ...read(own('prefs'), {}), [k]: v });
+// Ajustes del aparato, iguales para todos los perfiles.
+export const shared = (k, d) => read('nemo.shared', {})[k] ?? d;
+export const setShared = (k, v) => write('nemo.shared', { ...read('nemo.shared', {}), [k]: v });
+// Nota propia de cada título, del 1 al 10.
+export const vote = id => read(own('votes'), {})[id] || 0;
+export function setVote(id, n) { const a = read(own('votes'), {}); if (n) a[id] = n; else delete a[id]; write(own('votes'), a); }
+export function clearWatching() { const a = read(own('progress'), {}); for (const x of Object.values(a)) if (!x.done) x.hidden = true; write(own('progress'), a); }
 export const lastOf = id => recent().find(x => x.id === id);
