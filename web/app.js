@@ -1174,8 +1174,7 @@ function settings(mine, part) {
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   // El botón de boton.js. En la tele abre su apartado «Desde el móvil», y la página que sale ahí lleva el mismo botón.
-  // De momento solo en la web y en la APK: para ponerlo también en el programa de PC y Mac, quita «native?.desk ||».
-  const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), TEXTO_BOTON) : null) : !OURS ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, target: '_blank', rel: 'noopener noreferrer' }, icon('phone'), TEXTO_BOTON) : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), TEXTO_BOTON) : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+  const byPhone = () => kid ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), TEXTO_BOTON) : null) : !OURS ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, target: '_blank', rel: 'noopener noreferrer' }, icon('phone'), TEXTO_BOTON) : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), TEXTO_BOTON) : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }

@@ -1,3 +1,5 @@
 Mejoras
-- Ajustes: Fuentes y Cuentas van ahora juntas en «Claves y addons», con «Hacerlo con el móvil» a la derecha de «Añadir».
-- La página del móvil para configurar la tele lleva el mismo botón junto a «Añadir addon».
+- «Hacerlo con el móvil» está también en el programa de PC y Mac, en Claves y addons.
+
+Arreglos
+- Ese botón vuelve a abrir la página de Nemo.
