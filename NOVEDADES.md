@@ -1,2 +1,2 @@
-- Navegador: Nemo lee MKV y convierte el sonido Dolby, DTS y TrueHD dentro de la propia página, cuando el servidor deja leer el archivo.
-- Abrir un vídeo: elige uno de tu ordenador o móvil, pega un enlace directo o arrástralo a la ventana. En el navegador, el PC y el Mac.
+- Navegador: arreglados vídeos que salían sin sonido con enlaces http, con addons que redirigen y con servidores lentos.
+- Navegador: si un vídeo no se puede convertir, el panel de audio dice el motivo exacto. «Probar compatibilidad» usa ya el motor nuevo.

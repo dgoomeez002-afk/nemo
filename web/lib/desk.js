@@ -24,7 +24,7 @@ export function deskEngine(on, box) {
   let real = null, dead = false, turn = 0; const waiting = [];
   const later = name => (...a) => real ? real[name]?.(...a) : waiting.push([name, a]);
   return {
-    get video() { return real?.video; }, say: t => real?.say?.(t) || '',
+    get video() { return real?.video; }, why: () => !native?.media && real && !real.say ? inPage.why() : '', say: t => real?.say?.(t) || '',
     async load(url, pos, headers) {
       const me = ++turn; real?.destroy(); real = null; on({ pos, dur: 0, playing: false, buffering: true, audio: [], text: [], w: 0, h: 0 });
       // Se mira dos veces: si un servidor lento falla a la primera, abrirlo a ciegas podría dejarlo sin sonido.

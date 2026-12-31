@@ -10,15 +10,37 @@ export function fileUrl(file) { for (const u of files.keys()) { URL.revokeObject
 export const isFile = url => files.has(url);
 export const able = () => !!(globalThis.MediaSource || globalThis.ManagedMediaSource) && typeof WebAssembly === 'object';
 
-async function input(url) {
-  if (open1?.url === url) return open1; open1?.in.dispose(); open1 = null;
-  const file = files.get(url);
-  if (!file) { // ¿deja el servidor que una web lea el archivo a trozos?
-    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000);
-    try { const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal }); if (r.status !== 206) throw new Error('sin trozos'); await r.arrayBuffer(); } finally { clearTimeout(t); stop.abort(); }
+// Una página https no puede leer enlaces http, aunque <video> sí los abra porque Chrome los pasa solo a https: se hace lo mismo.
+export const secure = url => globalThis.location?.protocol === 'https:' && /^http:\/\/(?!localhost|127\.|\[::1\])/i.test(url) ? url.replace(/^http:/i, 'https:') : url;
+let reason = ''; export const why = () => reason;
+class Unreadable extends Error {}
+// ¿Deja el servidor que una web lea el archivo a trozos? Devuelve la dirección final: volver a pasar por el addon en cada trozo lo saturaría.
+async function reach(link) {
+  const url = secure(link); let last;
+  for (let n = 0; n < 2; n++) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+    try {
+      const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal });
+      if (r.status === 206) { await r.arrayBuffer(); return r.url || url; }
+      last = r.ok ? 'El servidor no da el archivo por partes.' : `El servidor responde con un error (${r.status}).`; if (r.ok || (r.status < 500 && r.status !== 429)) break;
+    } catch { last = stop.signal.aborted ? 'El servidor tarda demasiado en responder.' : ''; } finally { clearTimeout(t); stop.abort(); }
+    if (last === '') { // ¿no llega, o llega pero no da permiso? Sin leer nada, esta petición solo falla si no llega.
+      const s2 = new AbortController(), t2 = setTimeout(() => s2.abort(), 10000);
+      const there = await fetch(url, { mode: 'no-cors', signal: s2.signal }).then(() => true, () => false); clearTimeout(t2); s2.abort();
+      if (there) throw new Unreadable('El servidor no deja que una web lea el archivo.'); last = 'No se ha podido conectar con el servidor.';
+    }
+    await new Promise(ok => setTimeout(ok, 1200));
   }
-  const m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(url, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null });
-  return open1 = { url, m, in: new m.Input({ source: src, formats: m.ALL_FORMATS }) };
+  throw new Unreadable(last);
+}
+async function input(url) {
+  if (open1?.url === url) return open1; open1?.in.dispose(); open1 = null; reason = '';
+  const file = files.get(url);
+  try {
+    const at = file ? null : await reach(url), m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(at, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null }), i = new m.Input({ source: src, formats: m.ALL_FORMATS });
+    if (!await i.canRead()) throw new Unreadable('El archivo no es MP4, MKV, WebM ni TS.');
+    return open1 = { url, m, in: i };
+  } catch (e) { reason = e instanceof Unreadable ? e.message : 'No se ha podido leer el archivo.'; throw e; }
 }
 const NAMES = { avc: 'h264' };
 export async function probe(url) {
@@ -61,6 +83,17 @@ export async function open({ url, t = 0, video, audio, mode }) {
     if (!q.done) q.value.close(); images.return?.(); sounds?.return?.(); if (!s.dead) await out.finalize();
   })().catch(e => { if (!s.dead) { console.warn('motor', e); s.stop(); pipe.writable.abort(e).catch(() => {}); } }).finally(() => live.delete(id));
   return { id, base };
+}
+// «Probar compatibilidad»: los mismos pasos que da el motor, uno a uno. Devuelve líneas [bien, texto] y el veredicto.
+const SAYS = { h264: 'H.264', avc: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', dts: 'DTS', truehd: 'TrueHD', opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
+export async function diagnose(url) {
+  const lines = [], add = (ok, t) => { lines.push([!!ok, t]); return !!ok; }, S = globalThis.MediaSource || globalThis.ManagedMediaSource;
+  if (!add(able(), able() ? 'Este navegador deja montar el vídeo por partes.' : 'Este navegador no deja montar el vídeo por partes.')) return { lines, good: false };
+  let info; try { info = await probe(url); } catch { add(false, why() || 'No se ha podido leer el archivo.'); return { lines, good: false }; }
+  add(true, 'El servidor deja leer el archivo.');
+  const v = info.streams.find(s => s.type === 'video'), good = v && add(S.isTypeSupported(`video/mp4; codecs="${v.mime}"`), `Imagen ${SAYS[v.codec] || v.codec || 'desconocida'} (${v.mime || 'sin datos'}).`); let heard = 0;
+  for (const s of info.streams.filter(x => x.type === 'audio')) { const { m, in: i } = await input(url), t = (await i.getTracks()).find(x => x.id === s.i), k = await sound(m, t).catch(() => null); if (add(k, `Sonido ${SAYS[s.codec] || s.codec || 'desconocido'}${s.lang ? ` (${s.lang})` : ''}.`)) heard++; }
+  return { lines, good: !!good && heard > 0 };
 }
 export const stream = id => live.get(id)?.body;
 export const close = id => { const s = live.get(id); live.delete(id); s?.stop(); };

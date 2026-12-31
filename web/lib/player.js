@@ -6,7 +6,7 @@ import { chapters } from './chapters.js';
 import { fromChapters, mix, online } from './skip.js';
 import { androidEngine, language } from './engine.js';
 import { deskEngine } from './desk.js';
-import { probe } from './probe.js';
+import { diagnose } from './web-media.js';
 import * as store from './store.js';
 
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = !!native?.load;
@@ -222,14 +222,14 @@ export function play(media) {
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
       tv || store.kid() || media.file ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
-      tv || native?.media || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si se podría ver aquí sin otro reproductor', false, check),
+      tv || native?.media || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si Nemo puede leer este vídeo aquí, y por qué no', false, check),
       !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
   function panel() {
     const held = sheet.contains(document.activeElement) ? document.activeElement.dataset.id : null; mode = 'panel';
     const col = (label, ...k) => h('section', {}, h('h2', {}, label), h('div', { class: 'plist' }, k));
     sheet.replaceChildren(h('div', { class: 'pcols' },
-      col('Audio', s.audio.length ? s.audio.map((t, i) => row('a' + i, t.name, t.detail, t.on, () => { engine.audio(t); keep({ audio: { lang: t.lang, label: t.label } }); again(700); })) : row('a0', 'Pista única', '', true, () => {})),
+      col('Audio', s.audio.length ? s.audio.map((t, i) => row('a' + i, t.name, t.detail, t.on, () => { engine.audio(t); keep({ audio: { lang: t.lang, label: t.label } }); again(700); })) : row('a0', 'Pista única', engine.why?.() || '', true, () => {})),
       col('Subtítulos', row('off', 'Desactivados', '', !sub && !s.text.some(t => t.on), () => { sub = null; engine.text(null); keep({ text: { off: true } }); panel(); again(500); }),
         sub ? row('lag', 'Sincronizar', `${lag > 0 ? '+' : ''}${lag.toFixed(1).replace('.', ',')} s  ·  ${tv ? '◀ ▶ ajustar  ·  OK a cero' : 'flechas para ajustar'}`, false, () => { lag = 0; panel(); }) : null,
         s.text.map((t, i) => row('t' + i, t.name, t.detail, !sub && t.on, () => { sub = null; engine.text(t); keep({ text: { lang: t.lang, label: t.label } }); again(500); })),
@@ -297,9 +297,9 @@ export function play(media) {
   async function check() {
     engine.pause(); mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, 'Probando este vídeo…'), h('p', {}, 'Tarda unos segundos.')); problem.hidden = false;
-    const r = await probe(url, media.headers).catch(() => ({ lines: [[false, 'La prueba no ha podido terminar.']], good: false })); if (closed) return;
-    const text = [r.good ? 'Resultado: SÍ se podría' : 'Resultado: NO se podría', ...r.lines.map(([ok, t]) => (ok ? '✓ ' : '✗ ') + t)].join('\n');
-    problem.replaceChildren(h('h2', {}, r.good ? 'Se podría ver aquí sin VLC' : 'Este no se podría convertir aquí'), h('ul', { class: 'probe' }, r.lines.map(([ok, t]) => h('li', { class: ok ? 'yes' : 'no' }, t))),
+    const r = await diagnose(url).catch(() => ({ lines: [[false, 'La prueba no ha podido terminar.']], good: false })); if (closed) return;
+    const text = [r.good ? 'Resultado: SÍ se puede' : 'Resultado: NO se puede', ...r.lines.map(([ok, t]) => (ok ? '✓ ' : '✗ ') + t)].join('\n');
+    problem.replaceChildren(h('h2', {}, r.good ? 'Este vídeo se puede ver aquí con sonido' : 'Este vídeo no se puede leer aquí'), h('ul', { class: 'probe' }, r.lines.map(([ok, t]) => h('li', { class: ok ? 'yes' : 'no' }, t))),
       h('div', { class: 'actions' }, navigator.clipboard ? h('button', { class: 'main', onclick: () => navigator.clipboard.writeText(text).then(() => toast('Resultado copiado.'), () => toast('No se ha podido copiar.')) }, 'Copiar resultado') : null, h('button', { onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), h('button', { onclick: () => close() }, 'Cerrar')));
     problem.querySelector('button').focus();
   }
@@ -319,7 +319,7 @@ export function play(media) {
   }
   box.close = close; box.back = goBack;
   // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
-  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido: el audio de este vídeo no es compatible aquí. Prueba otra fuente' + (store.kid() ? '.' : ' u otro reproductor.')); };
+  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido. ' + (engine.why?.() || 'El audio de este vídeo no es compatible aquí.') + ' Prueba otra fuente' + (store.kid() ? '.' : ' o la app de Nemo.')); };
   const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); if (looked) recut(); } }, () => {});
