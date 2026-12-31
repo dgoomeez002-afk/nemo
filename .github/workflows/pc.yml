@@ -14,7 +14,7 @@ jobs:
       - name: Compilar dos versiones que se actualizan desde este mismo equipo
         run: |
           mkdir -p "/c/nemo prueba" /c/servidor
-          cd desktop && npm ci
+          cd desktop && npm ci && npm run ffmpeg
           sed -i 's#https://api.github.com/repos/${REPO}/releases/tags/${tag}#http://127.0.0.1:8000/${tag}.json#; s#https://github.com/${REPO}/releases/download/${tag}/Nemo-PC.exe#http://127.0.0.1:8000/${tag}.exe#' main.js
           grep -c 127.0.0.1 main.js
           for v in 1 2 3; do npm version 9.0.$v --no-git-tag-version --allow-same-version; npm run dist; cp dist/Nemo-PC.exe /c/servidor/v9.0.$v.exe
@@ -27,3 +27,19 @@ jobs:
           node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.2
           powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
           node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.3
+  # Lo mismo con las versiones publicadas: la anterior se descarga de GitHub y se actualiza a la última.
+  publicada:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          mapfile -t V < <(gh release list -L 2 --json tagName -q '.[].tagName'); echo "de ${V[1]} a ${V[0]}"
+          mkdir -p "/c/nemo prueba"; gh release download "${V[1]}" -p Nemo-PC.exe -D "/c/nemo prueba"
+          node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' "${V[0]}"
+          powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
+          gh release download "${V[0]}" -p Nemo-PC.exe -D nueva; A=$(sha256sum nueva/Nemo-PC.exe | cut -d' ' -f1); B=$(sha256sum "/c/nemo prueba/Nemo-PC.exe" | cut -d' ' -f1); [ "$A" = "$B" ] && echo "BIEN  el archivo es el publicado" || { echo "MAL   el archivo no es el publicado"; exit 1; }
