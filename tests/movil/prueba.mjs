@@ -15,7 +15,7 @@ const js = async e => { const r = (await send('Runtime.evaluate', { expression: 
 const ok = (n, v) => { console.log((v ? 'BIEN  ' : 'MAL   ') + n); if (!v) process.exitCode = 1; };
 const tap = async sel => { const [x, y] = JSON.parse(await js(`(e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return JSON.stringify([(r.x+r.width/2)*devicePixelRatio,(r.y+r.height/2)*devicePixelRatio])})(${sel})`)); const top = TOP; adb('shell', 'input', 'tap', String(Math.round(x)), String(Math.round(y + top))); await wait(900); };
 const front = () => adb('shell', 'dumpsys', 'window').toString().match(/mCurrentFocus=.*/)?.[0] || '';
-await until('que Nemo esté delante', async () => { if (front().includes('app.nemo.tv')) return 1; adb('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher'); adb('shell', 'am', 'start', '-n', 'app.nemo.tv/.MainActivity'); await wait(4000); return 0; }, 90000);
+await until('que Nemo esté delante', async () => { if (front().includes('app.nemo.tv')) return 1; adb('shell', 'am', 'force-stop', 'com.android.launcher3'); adb('shell', 'am', 'start', '-n', 'app.nemo.tv/.MainActivity'); await wait(4000); return 0; }, 90000);
 await send('Runtime.enable'); await until('la app', () => js("!!document.querySelector('nav')")); await wait(3000);
 // Alto de la barra de estado, para tocar donde toca.
 const real = +/(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size').toString())[2]; let TOP = +(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(adb('shell', 'dumpsys', 'window').toString())?.[1] || 0) || Math.round(24 * await js('devicePixelRatio'));
@@ -25,6 +25,7 @@ ok('escala de móvil (' + await js('innerWidth') + ' puntos)', await js('innerWi
 ok('nada se sale por los lados', await js('document.documentElement.scrollWidth<=innerWidth')); shot('0-inicio');
 await js("location.hash='#/ajustes/conectores';0"); await until('ajustes', () => js("!!document.querySelector('input[aria-label=\"Clave de TMDB\"]')")); await wait(800); shot('1-conectar');
 ok('botones para conectar', await js("['Conectar AllDebrid','Conseguir mi clave de TMDB','Pegar la clave copiada'].every(t=>document.body.innerText.includes(t))"));
+await js("import('/lib/update.js').then(m=>{m.close();return 1})"); await wait(500); // el aviso de versión nueva taparía el toque
 await tap("document.querySelector('input[aria-label=\"Clave de TMDB\"]')"); await wait(1500); adb('shell', 'input', 'text', 'hola123'); await wait(1000); shot('2-teclado');
 console.log('foco', await js("document.activeElement.tagName+' '+(document.activeElement.getAttribute('aria-label')||'')+' '+document.hasFocus()"), /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window').toString())?.[0]);
 ok('se puede escribir', await js("document.querySelector('input[aria-label=\"Clave de TMDB\"]').value==='hola123'"));
