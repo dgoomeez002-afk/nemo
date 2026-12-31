@@ -44,10 +44,27 @@ function show(tag, body) {
   sheet = h('div', { class: 'overlay sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Actualización' }, h('div', {}, h('h2', {}, `Nemo ${tag.replace('v', '')} ya está disponible`), text, notes(body), track, h('div', { class: 'actions' }, go, later)));
   sheet.back = back; document.body.append(sheet); go.focus();
 }
+// En el navegador y en el iPhone no hay nada que descargar: basta con volver a cargar la página. Se compara el número de sw.js.
+let web = null;
+const webVersion = () => fetch('sw.js', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => /CACHE = '([^']+)'/.exec(t)?.[1] || null);
+async function checkWeb() {
+  const now = await webVersion(); if (!now) return; if (!web) { web = now; return; }
+  if (now === web || skipped === now || sheet || document.querySelector('.player')) return;
+  const back = document.activeElement, go = h('button', { class: 'main', onclick: () => location.reload() }, 'Actualizar'), later = h('button', { onclick: () => { skipped = now; close(); } }, 'Ahora no');
+  sheet = h('div', { class: 'overlay sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Actualización' }, h('div', {}, h('h2', {}, 'Hay una versión nueva de Nemo'), h('p', {}, 'Se actualiza en un momento. Tus ajustes y lo que llevas visto se conservan.'), h('div', { class: 'actions' }, go, later)));
+  sheet.back = back; document.body.append(sheet); go.focus();
+}
+// Cuándo se mira: al abrir, cada hora y al volver a Nemo si han pasado 15 minutos. Si falla (por ejemplo, sin red), se repite a los 5.
 export function start() {
-  if (!native?.update) return;
+  if (!native?.update && location.protocol === 'file:') return;
   // En el PC el progreso llega como mensaje de la propia ventana.
-  addEventListener('message', e => { if (e.source === window && Array.isArray(e.data?.nemoUpdate)) globalThis.__update?.(...e.data.nemoUpdate); });
-  const quiet = () => document.querySelector('.player,.who') ? setTimeout(quiet, 60000) : check().catch(() => {}); // nunca encima de un vídeo
-  setTimeout(quiet, 3000); setInterval(quiet, 6 * 3600e3);
+  if (native?.update) addEventListener('message', e => { if (e.source === window && Array.isArray(e.data?.nemoUpdate)) globalThis.__update?.(...e.data.nemoUpdate); });
+  let timer, last = 0; const plan = ms => { clearTimeout(timer); timer = setTimeout(quiet, ms); };
+  function quiet() {
+    if (document.querySelector('.player,.who')) return plan(15000); // nunca encima de un vídeo ni al elegir perfil
+    last = Date.now(); (native?.update ? check() : checkWeb()).then(() => plan(3600e3), () => plan(300e3));
+  }
+  if (!native?.update) webVersion().then(v => { web = web || v; }, () => {}); // la que se está viendo
+  plan(native?.update ? 3000 : 60000); const back = () => { if (!document.hidden && Date.now() - last > 900e3) plan(1500); };
+  document.addEventListener('visibilitychange', back); addEventListener('focus', back);
 }

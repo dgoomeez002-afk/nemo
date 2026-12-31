@@ -1,7 +1,7 @@
 name: Probar el motor del PC y Mac
 on:
   workflow_dispatch:
-    inputs: { solo: { description: 'navegador: solo la web', default: '' } }
+    inputs: { solo: { description: 'navegador: solo la web', default: '' }, version: { description: 'Mac: probar el archivo ya publicado, por ejemplo v1.0.53', default: '' } }
 permissions: { contents: read }
 jobs:
   videos:
@@ -21,6 +21,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: videos, path: v }
   navegador:
+    if: inputs.version == ''
     needs: videos
     strategy: { fail-fast: false, matrix: { so: [windows-latest, macos-15] } }
     runs-on: ${{ matrix.so }}
@@ -34,7 +35,7 @@ jobs:
         with: { name: videos, path: v }
       - run: npm i --no-save --prefix tests playwright-core && node tests/web/motor.mjs chrome v; A=$?; if [ "$RUNNER_OS" = Windows ]; then node tests/web/motor.mjs msedge v || A=1; fi; exit $A
   windows:
-    if: inputs.solo != 'navegador'
+    if: inputs.solo != 'navegador' && inputs.version == ''
     needs: videos
     runs-on: windows-latest
     timeout-minutes: 30
@@ -61,12 +62,17 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { name: videos, path: v }
-      - uses: actions/cache@v4
+      - if: inputs.version == ''
+        uses: actions/cache@v4
         id: ff
         with: { path: desktop/ffmpeg, key: "ffmpeg-${{ matrix.arq }}-${{ hashFiles('desktop/motor-mac.sh') }}" }
-      - if: steps.ff.outputs.cache-hit != 'true'
+      - if: inputs.version == '' && steps.ff.outputs.cache-hit != 'true'
         run: bash desktop/motor-mac.sh ${{ matrix.arq }}
-      - run: npm ci && npm run dist:mac -- --${{ matrix.npm }}
+      - if: inputs.version != ''
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: mkdir -p desktop/dist && gh release download "${{ inputs.version }}" -p "${{ matrix.npm == 'x64' && 'Nemo-Mac-Intel.dmg' || 'Nemo-Mac.dmg' }}" -D desktop/dist
+      - if: inputs.version == ''
+        run: npm ci && npm run dist:mac -- --${{ matrix.npm }}
         working-directory: desktop
       - run: |
           ls -la desktop/dist/*.dmg; hdiutil attach -quiet -mountpoint /tmp/nemo desktop/dist/*.dmg; cp -R /tmp/nemo/Nemo.app /tmp/Nemo.app; codesign -dv /tmp/Nemo.app 2>&1 | head -5; codesign --verify --deep /tmp/Nemo.app && echo "BIEN  firma"; file /tmp/Nemo.app/Contents/Resources/ffmpeg/ffmpeg

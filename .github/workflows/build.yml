@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: "nemo-${{ github.ref }}", cancel-in-progress: true }
+# Cada trabajo se cancela solo con otro igual más nuevo. Los de Mac no: si no, al publicar dos versiones seguidas la primera se queda sin su archivo.
 jobs:
   pruebas:
     runs-on: ubuntu-latest
@@ -16,6 +16,7 @@ jobs:
       - run: node --test tests/unit.test.mjs
   android:
     needs: pruebas
+    concurrency: { group: "android-${{ github.ref }}", cancel-in-progress: true }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +43,7 @@ jobs:
         with: { name: android, path: Nemo-AndroidTV.apk, if-no-files-found: error }
   pc:
     needs: pruebas
+    concurrency: { group: "pc-${{ github.ref }}", cancel-in-progress: true }
     runs-on: windows-latest
     defaults: { run: { working-directory: desktop } }
     steps:
@@ -58,6 +60,7 @@ jobs:
         with: { name: pc, path: "desktop/dist/Nemo-*.exe", if-no-files-found: error }
   publicar:
     needs: [android, pc]
+    concurrency: { group: "publicar-${{ github.ref }}", cancel-in-progress: true }
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: { contents: write }
@@ -96,6 +99,9 @@ jobs:
           npm version 1.0.${{ github.run_number }} --no-git-tag-version --allow-same-version
           npm run smoke
           npm run dist:mac -- --${{ matrix.npm }}
+          # Se abre el archivo como lo haría una persona, y no se publica si el programa no arranca.
+          hdiutil attach -quiet -mountpoint /tmp/nemo dist/*.dmg && cp -R /tmp/nemo/Nemo.app /tmp/Nemo.app && hdiutil detach -quiet /tmp/nemo
+          codesign --verify --deep /tmp/Nemo.app && /tmp/Nemo.app/Contents/MacOS/Nemo --smoke
           mv dist/*.dmg ../${{ matrix.nombre }}
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: for n in 1 2 3 4 5; do gh release upload "v1.0.${{ github.run_number }}" ${{ matrix.nombre }} --clobber && exit 0; sleep $((n * 20)); done; exit 1
