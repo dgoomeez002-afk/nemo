@@ -55,8 +55,9 @@ export const converted = async (id, stream) => settle(await call('/v4/link/strea
 
 // ---------- Addon infoHash -> AllDebrid (solo web) ----------
 const VIDEO_FILE = /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mpe?g|wmv)$/i;
+export function normalizeInfoHash(infoHash) { return String(infoHash || '').trim().replace(/^magnet:\?xt=urn:btih:/i, '').split('&')[0]; }
 export async function uploadMagnet(infoHash) {
-  const hash = String(infoHash || '').trim().replace(/^magnet:\?xt=urn:btih:/i, '').split('&')[0];
+  const hash = normalizeInfoHash(infoHash);
   if (!/^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(hash)) throw new Error('El addon ha devuelto un infoHash no válido.');
   const result = await call('/v4/magnet/upload', [['magnets[]', hash]]);
   const magnet = result.magnets?.[0];
