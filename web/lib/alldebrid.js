@@ -52,3 +52,48 @@ export async function unlock(link) {
   return { url: await settle(d), id: d.id, streams: (d.streams || []).filter(s => s.id) };
 }
 export const converted = async (id, stream) => settle(await call('/v4/link/streaming', { id, stream }));
+
+// Addons Stremio: preparar un infoHash y localizar los enlaces de vídeo que AllDebrid devuelve.
+const VIDEO_FILE = /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mpe?g|wmv)$/i;
+export function normalizeInfoHash(value) {
+  const raw = String(value || '').trim();
+  const xt = raw.match(/(?:^|[?&])xt=urn:btih:([^&]+)/i);
+  const hash = (xt ? xt[1] : raw).replace(/^urn:btih:/i, '').trim();
+  return /^(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(hash) ? hash.toLowerCase() : '';
+}
+export async function uploadMagnet(infoHash) {
+  const hash = normalizeInfoHash(infoHash);
+  if (!hash) throw new Error('El addon ha devuelto un infoHash no válido.');
+  const result = await call('/v4/magnet/upload', [['magnets[]', hash]]);
+  const magnet = result.magnets?.[0];
+  if (!magnet?.id) throw new Error(magnet?.error?.message || 'AllDebrid no ha aceptado el torrent.');
+  return magnet;
+}
+export async function waitMagnet(id, onProgress = () => {}) {
+  for (let i = 0; i < 180; i++) {
+    const result = await call('/v4.1/magnet/status', [['id', String(id)]]);
+    const magnet = (result.magnets || []).find(m => Number(m.id) === Number(id));
+    if (!magnet) throw new Error('AllDebrid ya no encuentra este torrent.');
+    onProgress(magnet);
+    const code = Number(magnet.statusCode);
+    if (code === 4) return magnet;
+    if (code >= 5) throw new Error(magnet.status || 'AllDebrid no ha podido descargar el torrent.');
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  throw new Error('La preparación del torrent está tardando demasiado. Vuelve a intentarlo desde la fuente.');
+}
+export function flattenMagnetFiles(nodes) {
+  let index = 0;
+  const walk = (items, prefix = '') => (items || []).flatMap(node => {
+    const name = [prefix, node.n].filter(Boolean).join('/');
+    if (Array.isArray(node.e)) return walk(node.e, name);
+    const current = { index: index++, name, size: Number(node.s) || 0, link: node.l || '' };
+    return VIDEO_FILE.test(node.n || '') && current.link ? [current] : [];
+  });
+  return walk(nodes);
+}
+export async function magnetFiles(id) {
+  const result = await call('/v4/magnet/files', [['id[]', String(id)]]);
+  const magnet = (result.magnets || []).find(m => Number(m.id) === Number(id));
+  return flattenMagnetFiles(magnet?.files);
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 globalThis.document = {}; globalThis.location = { href: 'https://x.test/' };
 const { cleanUrl, base, path, supports } = await import('../web/lib/addons.js');
 const { toVtt, pick } = await import('../web/lib/subs.js');
-const { flatten } = await import('../web/lib/alldebrid.js');
+const { flatten, normalizeInfoHash, flattenMagnetFiles } = await import('../web/lib/alldebrid.js');
 test('direcciones de addons', () => {
   assert.equal(cleanUrl(' stremio://a.test/x/manifest.json '), 'https://a.test/x/manifest.json');
   assert.equal(cleanUrl('https://a.test/x/'), 'https://a.test/x/manifest.json');
@@ -21,6 +21,23 @@ test('subtítulos', () => {
   const p = pick([{ url: 'a', lang: 'eng' }, { url: 'b', lang: 'spa' }, { url: 'b', lang: 'spa' }]); assert.deepEqual(p, [{ url: 'b', lang: 'es' }, { url: 'a', lang: 'eng' }]);
 });
 test('carpetas de AllDebrid', () => assert.deepEqual(flatten([{ n: 'd', e: [{ n: 'a.mkv', s: 1, l: 'L' }] }]), [{ name: 'a.mkv', size: 1, link: 'L' }]));
+test('normalizar infoHash de Stremio', () => {
+  const hash = '0123456789abcdef0123456789abcdef01234567';
+  assert.equal(normalizeInfoHash(hash), hash);
+  assert.equal(normalizeInfoHash('magnet:?xt=urn:btih:' + hash + '&dn=video'), hash);
+  assert.equal(normalizeInfoHash('urn:btih:' + hash), hash);
+  assert.equal(normalizeInfoHash('no-es-un-hash'), '');
+});
+test('archivos de torrent conservan el índice original para fileIdx', () => {
+  assert.deepEqual(flattenMagnetFiles([
+    { n: 'sample.txt', s: 20, l: 'x' },
+    { n: 'Pelicula', e: [{ n: 'video.mkv', s: 100, l: 'v' }, { n: 'sub.srt', s: 10, l: 's' }] },
+    { n: 'extra.mp4', s: 200, l: 'e' }
+  ]), [
+    { index: 1, name: 'Pelicula/video.mkv', size: 100, link: 'v' },
+    { index: 3, name: 'extra.mp4', size: 200, link: 'e' }
+  ]);
+});
 const { newer } = await import('../web/lib/update.js');
 test('versiones', () => { assert.ok(newer('v1.0.10', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.9')); assert.ok(!newer('v1.0.9', '1.0.10')); assert.ok(newer('v1.1.0', '1.0.99')); assert.ok(!newer('beta', '1.0.1')); });
 const { quality } = await import('../web/lib/quality.js');

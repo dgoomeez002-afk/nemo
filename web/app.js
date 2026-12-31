@@ -587,7 +587,11 @@ function sources(mine, body, t, vid, sub, extra, show) {
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
-    for (const s of ss) { if (opens(s) && (!store.kid() || webUrl(s.url))) all.push({ q: quality(s), s, fit: fit(s) }); else if (!store.kid()) { const q = quality(s); closed.push({ q, el: shut(s, q, a.manifest.name) }); } }
+    for (const s of ss) {
+      const magnet = !native && !store.kid() && !!s.infoHash;
+      if ((opens(s) || magnet) && (!store.kid() || webUrl(s.url))) all.push({ q: quality(s), s, fit: fit(s) });
+      else if (!store.kid()) { const q = quality(s); closed.push({ q, el: shut(s, q, a.manifest.name) }); }
+    }
     for (const x of all) x.el = x.el || option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     closed.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
@@ -631,6 +635,10 @@ function shut(s, q, addon) {
 }
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
+  if (!native && !store.kid() && !direct && !page && s.infoHash) {
+    return h('button', { class: 'opt src', onclick: () => playAddonMagnet(s, t, vid, sub, addon) },
+      srcText(s, q, [addon, 'preparar con AllDebrid']));
+  }
   const kids = srcText(s, q, [addon, !direct && 'se abre fuera de Nemo', direct && ['', 'puede salir sin sonido aquí', 'puede no abrirse aquí'][fit(s)]]);
   if (!direct) return h('a', { class: 'opt src', href: page, target: '_blank', rel: 'noopener noreferrer' }, kids);
   return h('button', { class: 'opt src', onclick: async () => {
@@ -638,6 +646,42 @@ function option(s, q, addon, t, vid, sub, subs, extra, show) {
     if (mine !== turn || document.querySelector('.player')) return;
     start(mediaOf({ s, q, addon, t, vid, sub, subs: more, extra, show, page: show && { mine, vid } }));
   } }, kids);
+}
+
+// ---------- preparar un torrent de un addon con AllDebrid (solo navegador) ----------
+async function playAddonMagnet(stream, title, vid, sub, addon) {
+  if (opening || document.querySelector('.player')) return;
+  if (!store.secret('alldebrid')) return toast('Conecta AllDebrid en Ajustes antes de abrir torrents.');
+  opening = true;
+  try {
+    toast('Enviando torrent a AllDebrid…');
+    const magnet = await ad.uploadMagnet(stream.infoHash);
+    toast('AllDebrid está preparando el torrent…');
+    await ad.waitMagnet(magnet.id, status => {
+      if (Number(status.statusCode) === 1) toast('Descargando torrent en AllDebrid…');
+      else if ([2, 3].includes(Number(status.statusCode))) toast('AllDebrid está procesando el archivo…');
+    });
+    const files = await ad.magnetFiles(magnet.id);
+    if (!files.length) throw new Error('El torrent está listo, pero no contiene archivos de vídeo compatibles.');
+    const wanted = Number(stream.fileIdx);
+    let file = Number.isInteger(wanted) ? files.find(f => f.index === wanted) : null;
+    if (!file && files.length === 1) file = files[0];
+    if (!file) {
+      const choice = prompt('Selecciona el vídeo escribiendo su número:\n' + files.map((f, i) => (i + 1) + '. ' + f.name).join('\n'), '1');
+      if (choice === null) return;
+      const index = Number(choice) - 1;
+      if (!Number.isInteger(index) || !files[index]) throw new Error('Selección de archivo no válida.');
+      file = files[index];
+    }
+    toast('Desbloqueando vídeo…');
+    const unlocked = await ad.unlock(file.link);
+    const name = file.name.split('/').pop();
+    start({ url: unlocked.url, title: sub ? title.title + ' · ' + sub : name, heading: title.title,
+      episode: sub, quality: quality({ name }).res, key: 'ad:' + file.link,
+      info: { title: name, adLink: file.link, addonVideo: vid, addon },
+      streams: unlocked.streams, convert: streamId => ad.converted(unlocked.id, streamId) });
+  } catch (e) { toast(e.message || 'No se ha podido preparar el torrent.'); }
+  finally { opening = false; }
 }
 
 // ---------- abrir un vídeo propio: un archivo del ordenador o un enlace directo ----------
