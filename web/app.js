@@ -574,15 +574,15 @@ function sources(mine, body, t, vid, sub, extra, show) {
   if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
   body.append(filters, out, state);
   const subs = ext.subtitles(t.type, vid).catch(() => []), all = [], start = document.activeElement;
-  let only = '', left = from.length; const failed = [], closed = []; // closed: fuentes que se enseñan aunque Nemo no las pueda abrir
+  let only = '', left = from.length; const failed = [], closed = []; // closed: fuentes sin enlace de vídeo
   function draw() {
     const kinds = [...new Set([...all, ...closed].map(x => x.q.res || 'Otras'))], held = document.activeElement;
     if (only && !kinds.includes(only)) only = '';
     filters.replaceChildren(...(kinds.length > 1 ? ['', ...kinds].map(k => h('button', { 'aria-pressed': only === k ? 'true' : 'false', onclick: () => { only = k; draw(); [...filters.children].find(c => c.textContent === (k || 'Todas'))?.focus(); } }, k || 'Todas')) : []));
-    const pass = l => l.filter(x => !only || (x.q.res || 'Otras') === only).map(x => x.el), off = pass(closed);
-    out.replaceChildren(...pass(all), ...(off.length ? [h('p', { class: 'offhead' }, 'No se pueden abrir en Nemo'), ...off] : []));
+    const pass = l => l.filter(x => !only || (x.q.res || 'Otras') === only).map(x => x.el);
+    out.replaceChildren(...pass(all), ...pass(closed));
     if (held !== document.activeElement && held?.isConnected) held.focus({ preventScroll: true });
-    state.textContent = [left ? 'Buscando en más addons…' : all.length ? '' : 'No hay ninguna fuente que se pueda abrir.', ...failed].filter(Boolean).join(' ');
+    state.textContent = [left ? 'Buscando en más addons…' : all.length || closed.length ? '' : 'No hay ninguna fuente.', ...failed].filter(Boolean).join(' ');
     // En la tele, el foco pasa a la primera fuente si aún no se ha tocado nada.
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
@@ -625,10 +625,9 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
 }
 const srcText = (s, q, notes) => [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
   h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, notes.filter(Boolean).join(' · ')))];
-// Se ve en la lista, pero no se abre: el addon no ha dado un enlace de vídeo directo.
+// Sale en la lista como las demás, después de las que se reproducen. No trae vídeo: al pulsarla se dice qué es.
 function shut(s, q, addon) {
-  const why = s.infoHash ? 'es un torrent, no un enlace directo' : 'no trae un enlace de vídeo directo';
-  return h('button', { class: 'opt src off', 'aria-disabled': 'true', onclick: () => toast('Nemo no puede abrir esta fuente: ' + why + '.') }, srcText(s, q, [addon, why]));
+  return h('button', { class: 'opt src', onclick: () => toast(s.infoHash ? 'Esta fuente es un torrent: no trae un vídeo que reproducir.' : 'Esta fuente no trae ningún enlace de vídeo.') }, srcText(s, q, [addon]));
 }
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
