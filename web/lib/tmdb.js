@@ -56,7 +56,7 @@ export const top10 = async () => (await trending('', 1, 'day')).slice(0, 10);
 export const similar = (t, page = 1) => list(`/${t.type === 'series' ? 'tv' : 'movie'}/${t.id.slice(5)}/recommendations`, t.type, { page });
 export const byId = async (type, n) => item(await api(`/${type === 'series' ? 'tv' : 'movie'}/${n}`), type);
 // ¿Qué vemos?: por tipo, categoría y duración.
-export const pickSome = (type, id, max, page = 1) => genre(type, id || '', page, { 'vote_average.gte': 6.4, 'vote_count.gte': 300, ...(id ? {} : { with_genres: '' }), ...(max && type === 'movie' ? { 'with_runtime.lte': max, 'with_runtime.gte': 60 } : {}) });
+export const pickSome = (type, id, max, page = 1, { era, note } = {}) => genre(type, id || '', page, { 'vote_average.gte': note || 6, 'vote_count.gte': era?.[0] >= 2015 ? 80 : 200, ...(era ? { [type === 'series' ? 'first_air_date.gte' : 'primary_release_date.gte']: era[0] + '-01-01', [type === 'series' ? 'first_air_date.lte' : 'primary_release_date.lte']: era[1] + '-12-31' } : {}), ...(id ? {} : { with_genres: '' }), ...(max && type === 'movie' ? { 'with_runtime.lte': max, 'with_runtime.gte': 60 } : {}) });
 const logos = new Map(); // logotipo de un título, para las tarjetas horizontales
 export function logoOf(t) {
   if (!/^tmdb:\d+$/.test(t.id)) return Promise.resolve(null);
@@ -99,7 +99,9 @@ export const WORLDS = [
   { id: 'dc', name: 'DC', studio: ['DC Studios', 'DC Films', 'DC Entertainment'], tv: ['DC Studios', 'DC Entertainment'], min: 12 }, { id: 'harry-potter', name: 'Harry Potter', saga: ['Harry Potter', 'Fantastic Beasts'], title: ['Harry Potter'], min: 7 },
   { id: 'anillos', name: 'El Señor de los Anillos', saga: ['The Lord of the Rings', 'The Hobbit'], title: ['Lord of the Rings', 'Señor de los Anillos'], min: 12 }, { id: 'jurassic', name: 'Jurassic Park', saga: ['Jurassic Park'], title: ['Jurassic'], min: 12 },
   { id: 'dreamworks', name: 'DreamWorks', studio: ['DreamWorks Animation'], tv: ['DreamWorks Animation Television', 'DreamWorks Animation'], min: 7 }, { id: 'ghibli', name: 'Studio Ghibli', studio: ['Studio Ghibli'], min: 7 },
-  { id: 'fast', name: 'Fast & Furious', saga: ['The Fast and the Furious'], min: 13 }, { id: 'bond', name: 'James Bond', saga: ['James Bond'], min: 13 }];
+  { id: 'fast', name: 'Fast & Furious', saga: ['The Fast and the Furious'], min: 13 }, { id: 'bond', name: 'James Bond', saga: ['James Bond'], min: 13 },
+  // Estos empiezan apagados: se encienden en Ajustes › Inicio › Universos.
+  ...[['piratas', 'Piratas del Caribe', 'Pirates of the Caribbean', 12], ['indiana', 'Indiana Jones', 'Indiana Jones', 12], ['hambre', 'Los juegos del hambre', 'The Hunger Games', 12], ['transformers', 'Transformers', 'Transformers', 12], ['gru', 'Gru y los Minions', 'Despicable Me', 7], ['matrix', 'Matrix', 'The Matrix', 16], ['mision', 'Misión: Imposible', 'Mission: Impossible', 13], ['wick', 'John Wick', 'John Wick', 18], ['alien', 'Alien', 'Alien', 18], ['rocky', 'Rocky', 'Rocky', 13]].map(([id, name, saga, min]) => ({ id, name, saga: [saga], min, extra: true }))];
 export const worlds = () => WORLDS.filter(w => !kid() || w.min <= kid());
 const plainText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 export const matches = (results, name, end = '') => { const n = plainText(name), same = results.filter(x => plainText(x.name) === n + end); return (same.length ? same : end ? results.filter(x => plainText(x.name).startsWith(n + ' ')).slice(0, 1) : []).map(x => x.id).slice(0, 5); };
