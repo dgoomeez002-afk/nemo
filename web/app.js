@@ -15,6 +15,7 @@ import * as update from './lib/update.js';
 import { fit } from './lib/probe.js';
 import { look, paper, trailer, tall, side as sideBar, LOOKS, WIDTHS, RADII, FONDOS } from './lib/look.js';
 import * as trakt from './lib/trakt.js';
+import * as enlace from './lib/enlace.js';
 import * as pad from './lib/pad.js';
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
@@ -909,9 +910,9 @@ async function waitPin(p, mine) {
 const setupState = () => ({ trakt: trakt.ready(), tmdb: !!store.secret('tmdb'), alldebrid: !!store.secret('alldebrid'), addons: ext.addons().map(a => a.manifest.name), profiles: store.profiles().map(({ id, name }) => ({ id, name })) });
 // Abre la página para el móvil (una por pantalla) y atiende lo que llega. Devuelve su dirección.
 let pairing = null;
-function pair(mine, changed) {
+function pair(mine, changed, ready) {
   if (pairing?.mine === mine) { pairing.changed = changed; return pairing.url; }
-  const url = native?.setupStart?.(); if (!url) return null;
+  const url = ready || native?.setupStart?.(); if (!url) return null;
   const me = pairing = { mine, url, changed }, done = () => { me.changed(); return setupState(); };
   let pin = null;
   const act = {
@@ -935,13 +936,32 @@ function pair(mine, changed) {
   };
   globalThis.__remote = async (id, text) => {
     let out;
-    try { const q = JSON.parse(text); if (mine !== turn || !act.hasOwnProperty(q.action)) throw new Error('Vuelve a escanear el código.'); out = await act[q.action](String(q.value || '').trim()); }
+    try { const q = JSON.parse(text); if (mine !== turn || !act.hasOwnProperty(q.action) || (me.line && !['state', 'addon', 'tmdb', 'alldebrid'].includes(q.action))) throw new Error('Vuelve a escanear el código.'); out = await act[q.action](String(q.value || '').trim()); }
     catch (e) { out = { error: e.message }; }
-    native.setupReply(id, JSON.stringify(out));
+    if (me.line) { me.out.get(id)?.(JSON.stringify(out)); me.out.delete(id); } else native.setupReply(id, JSON.stringify(out));
   };
   return url;
 }
 
+// La dirección que se abre en el móvil con el código de «Hacerlo con el móvil».
+const PHONE = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/';
+// Página del móvil: lo que se escribe aquí se guarda en el otro aparato.
+async function linkPage(mine, id = '', code = '') {
+  if (!/^nemo-[a-z2-9]{20}$/.test(id) || !/^[\w-]{43}$/.test(code)) return view.replaceChildren(note('Ese enlace no vale', 'Vuelve a escanear el código.', link('#/', 'Ir al inicio', 'main')));
+  let line = null; view.replaceChildren(busy('Conectando con el otro aparato…'));
+  const connect = async () => { if (line?.alive()) return line; const l = await enlace.join(id, code); if (mine !== turn) { l.stop(); throw new Error('Cancelado.'); } return line = l; };
+  const ask = async (a, v) => (await connect()).ask(a, v); let s; try { s = await ask('state'); } catch (e) { if (mine === turn) view.replaceChildren(note('No se ha podido conectar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Ir al inicio'))); return; } if (mine !== turn) return;
+  const list = h('p', {}), tm = h('p', {}), adText = h('p', {}), adGo = h('button', { class: 'main' }, 'Conectar AllDebrid');
+  const show = () => { list.textContent = s.addons.length ? 'Tiene: ' + s.addons.join(', ') + '.' : 'Aún no tiene ninguno.'; tm.textContent = s.tmdb ? 'Conectado. Puedes cambiar la clave.' : 'Da carátulas, sinopsis y temporadas.'; adText.textContent = s.alldebrid ? 'Conectado.' : 'Se confirma en la web de AllDebrid, sin escribir tu contraseña aquí.'; adGo.hidden = s.alldebrid; }; show();
+  const form = (label, attrs, text, action, said) => { const input = h('input', { 'aria-label': label, placeholder: label, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs }), b = h('button', { class: 'main' }, text);
+    return h('form', { class: 'line', onsubmit: async e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; b.disabled = true; try { s = await ask(action, v); input.value = ''; show(); toast(said(s)); } catch (x) { toast(x.message); } b.disabled = false; } }, input, b); };
+  adGo.onclick = async () => { adGo.disabled = true; try { const p = await ask('alldebrid'); adText.replaceChildren('Confirma este código en la web de AllDebrid: ', h('strong', { class: 'code' }, p.pin)); adGo.replaceWith(h('a', { class: 'btn main', href: webUrl(p.url) || 'https://alldebrid.com/pin/', target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar')); } catch (x) { toast(x.message); adGo.disabled = false; } };
+  view.replaceChildren(h('div', { class: 'stack linkpage' }, h('h1', {}, 'Configurar el otro Nemo'), h('p', {}, 'Lo que pongas aquí se guarda allí al momento, no en este móvil.'),
+    h('section', {}, h('h2', {}, 'Addons'), list, form('https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', 'addon', x => x.added + ' añadido.')),
+    h('section', {}, h('h2', {}, 'TMDB'), tm, h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'), form('Clave de TMDB', { type: 'password' }, 'Guardar', 'tmdb', () => 'TMDB conectado.')),
+    h('section', {}, h('h2', {}, 'AllDebrid'), adText, adGo)));
+  document.addEventListener('visibilitychange', async function back() { if (mine !== turn) { line?.stop(); return document.removeEventListener('visibilitychange', back); } if (!document.hidden) try { s = await ask('state'); show(); } catch { /* se reintenta al enviar */ } });
+}
 // La tele recibe un vídeo de otro Nemo de la red. Se reproduce con su propio motor, y contesta con su estado al que lo ha enviado.
 if (tv && native.castReply) globalThis.__castIn = (id, text) => {
   let out = {}; const box = () => document.querySelector('.player');
@@ -1147,6 +1167,15 @@ function settings(mine, part) {
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
+  // En el PC y en el navegador, el enlace para hacerlo con el móvil: se pulsa y sale el código.
+  const byPhone = () => !tv && !hand && !kid && !twoUp() && enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+    const b = e.currentTarget, changed = () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }; b.disabled = true;
+    try {
+      if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }); if (mine !== turn) return line.stop();
+        pair(mine, changed, PHONE + line.path); Object.assign(pairing, { line, n: 0, out: new Map() }); }
+      drawState(); drawer(b, 'Hacerlo con el móvil', 'Abre la cámara del móvil y apunta al código. Podrás añadir addons, tu clave de TMDB y conectar AllDebrid.', [qr(pairing.url), h('button', { onclick: async () => { try { await navigator.clipboard.writeText(pairing.url); toast('Enlace copiado.'); } catch { toast('No se ha podido copiar.'); } } }, icon('paste'), 'Copiar el enlace'), h('p', {}, 'Mejor con los dos en la misma wifi. Deja esta pantalla abierta hasta terminar.'), state]);
+    } catch (x) { if (mine === turn) toast(x.message); } b.disabled = false;
+  } }, icon('phone'), 'Hacerlo con el móvil') : null;
   // ---------- Trakt ----------
   const trBox = h('div', { class: 'box' });
   function trDraw() {
@@ -1211,10 +1240,11 @@ function settings(mine, part) {
     audio: ['Audio y subtítulos', () => lines(choose('lang.audio', 'Idioma del audio', 'El que se elige al empezar. En cada serie se recuerda lo último que pongas.', LANGS, ''), choose('lang.text', 'Subtítulos', 'Los que se ponen al empezar, si el vídeo o tus addons los tienen.', [['', 'Los del vídeo'], ['off', 'Desactivados'], ...LANGS.slice(1)], ''), choose('sub.size', 'Tamaño de los subtítulos', '', [[.75, 'Pequeño'], [1, 'Normal'], [1.3, 'Grande'], [1.65, 'Muy grande']], 1), sw('sub.back', 'Fondo en los subtítulos', 'Una caja oscura detrás del texto.', false))],
   };
   const panels = {
-    conectores: ['Cuentas y claves', () => { trDraw(); return [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), h('section', {}, h('h2', {}, 'Trakt'), trBox), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar tus cuentas desde el móvil.')) : null,
+    conectores: ['Cuentas y claves', () => { trDraw(); return [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), h('section', {}, h('h2', {}, 'Trakt'), trBox), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar tus cuentas desde el móvil.')) : byPhone(),
       h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]; }],
     addons: ['Fuentes', () => [h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
-      form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'), mobile, addonList),
+      h('div', { class: 'addrow' }, form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
+        byPhone()), mobile, addonList), // el enlace «Hacerlo con el móvil», junto a «Añadir»
       h('section', {}, h('h2', {}, 'Cómo se ven las fuentes'), lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente.', true), choose('src.pos', 'Posición de las etiquetas', 'Calidad, idioma y tamaño.', [['arriba', 'Arriba'], ['abajo', 'Abajo']], 'arriba'), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre.', false, { after: v => v && ext.logos() })))]],
     ...names4,
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people, lines(sw('remember', 'Recordar el último perfil', 'Al abrir Nemo entra solo en él, si no tiene PIN.', false, { shared: true }))); }],
@@ -1372,7 +1402,7 @@ function drawTabs() {
     h('div', { class: 'tabs' }, tabs.filter(([href]) => href !== '#/alldebrid' || (!store.kid() && store.pref('tab.alldebrid', true))).map(([href, t, c, i, pic]) => h('a', { href, class: c, title: i ? null : t, 'aria-label': i ? t : null, 'aria-current': now(href) }, i ? icon(i) : [h('span', { class: 'tpic' }, icon(pic)), h('span', { class: 'tname' }, t)]))));
 }
 function route() {
-  closePlayer(); closeMenu(false); native?.setupStop?.(); leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
+  closePlayer(); closeMenu(false); native?.setupStop?.(); if (pairing?.line) { pairing.line.stop(); pairing = null; } leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
   const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   const known = history.state?.n, n = known ?? ++serial, back = known != null && here && known < here.n; serial = Math.max(serial, n);
   if (known == null) { history.replaceState({ n }, ''); for (const k of kept.keys()) if (k > n) kept.delete(k); }
@@ -1384,7 +1414,7 @@ function route() {
   if (!['', 't', 'series', 'peliculas'].includes(p)) paper('');
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give, enlazar: linkPage }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 globalThis.__back = () => { const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
