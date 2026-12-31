@@ -51,7 +51,7 @@ export async function join(id, code) {
   c.onmessage = e => { const { n, out } = JSON.parse(e.data), f = waiting.get(n); waiting.delete(n); f?.(out); };
   const up = new Promise((ok, ko) => {
     c.onopen = ok; pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') ko(new Error('Los dos aparatos no se ven. Ponlos en la misma wifi y prueba otra vez.')); };
-    setTimeout(() => ko(new Error(met ? 'Los dos aparatos no se ven. Ponlos en la misma wifi y prueba otra vez.' : 'El otro aparato no contesta. Vuelve a pulsar «Hacerlo con el móvil» y usa el enlace nuevo.')), 20000);
+    setTimeout(() => ko(new Error(met ? 'Los dos aparatos no se ven. Ponlos en la misma wifi y prueba otra vez.' : 'El otro aparato no contesta. Vuelve a pulsar el botón y usa el enlace nuevo.')), 20000);
     h = hello('nemo-' + rand(20), async m => { if (m.type === 'ANSWER') try { met = true; await pc.setRemoteDescription(await open(key, m.payload.e)); } catch { ko(new Error('Ese enlace no vale.')); } else if (m.type === 'EXPIRE') ko(new Error('Ese enlace ya no está abierto. Vuelve a pulsar «Hacerlo con el móvil» y usa el nuevo.')); });
     h.ready.then(async () => { await pc.setLocalDescription(await pc.createOffer()); await settled(pc); h.send('OFFER', id, { e: await lock(key, pc.localDescription) }); }).catch(ko);
   });
