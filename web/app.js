@@ -349,26 +349,60 @@ function toTop() {
 // ---------- portada ----------
 let heroTimer;
 function hero(load, mine, type) {
-  const box = h('section', { class: 'hero', 'aria-label': 'Destacados' }), again = () => { clearTimeout(heroTimer); heroTimer = setTimeout(() => { if (mine !== turn) return; if (!spotFor && !document.hidden && !document.querySelector('.overlay')) step(1); else again(); }, 10000); };
-  let items = [], at = 0;
-  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  function step(d) { at = (at + d + items.length) % items.length; draw(); }
-  box.step = step; box.wake = () => { if (!items.length) return; box.paint(); if (!still) again(); }; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
-  function draw() {
-    const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
-    const save = h('button', { class: 'pill', onclick: () => { const on = setFav(t); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); remark(); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
-    const name = h('h1', {}, t.title), line = h('div', {}, facts(t));
-    box.replaceChildren(tv ? '' : image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
-      h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
+  const box = h('section', { class: 'hero', 'aria-label': 'Destacados' }), still = matchMedia('(prefers-reduced-motion:reduce)').matches || tv;
+  let items = [], at = 0, dots = null, moving = [], drag = null, moved = false; const slides = [];
+  // Pasa sola cada 5 segundos, salvo con algo abierto encima, con el dedo puesto o cuando no se ve.
+  const again = () => { clearTimeout(heroTimer); if (items.length > 1) heroTimer = setTimeout(() => { if (mine !== turn) return; if (!spotFor && !document.hidden && !drag && box.isConnected && box.getBoundingClientRect().bottom > 60 && !document.querySelector('.overlay')) step(1); else again(); }, 5000); };
+  const near = d => (at + d + items.length) % items.length, step = d => show(near(d), d);
+  box.step = step; box.wake = () => { if (!items.length) return; slides[at].sync(); box.paint(); again(); }; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
+  // Cada destacado se dibuja una vez y se reutiliza.
+  function slide(i) {
+    if (slides[i]) { slides[i].sync(); return slides[i]; }
+    const t = items[i], save = h('button', { class: 'pill', onclick: () => { setFav(t); el.sync(); remark(); } }), name = h('h1', {}, t.title), line = h('div', {}, facts(t)), pic = tv ? null : image(t.background, 'pic');
+    if (pic) { pic.loading = 'eager'; pic.draggable = false; }
+    const el = slides[i] = h('div', { class: 'lead' }, pic, h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t), draggable: 'false' }, icon('play'), 'Ver'), save)));
+    el.sync = () => { const on = store.inList(t.id); if (el.on !== on) { el.on = on; save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); } }; el.sync();
+    tmdb.meta(t.type, t.id).then(m => { if (m) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
+    return el;
+  }
+  const place = (el, x) => { el.style.transform = x ? `translate3d(${x}px,0,0)` : ''; };
+  function settle() { moving.splice(0).forEach(a => a.cancel()); slides.forEach((s, i) => { if (s) { place(s, 0); if (i !== at) s.remove(); } }); }
+  function glide(list) { moving = list.map(([el, from, to]) => { place(el, to); return el.animate([{ transform: `translate3d(${from}px,0,0)` }, { transform: `translate3d(${to}px,0,0)` }], { duration: 340, easing: 'cubic-bezier(.22,.8,.3,1)' }); }); const mark = moving; mark[0].onfinish = () => { if (moving === mark) settle(); }; }
+  // dir: hacia dónde pasa; x: lo que ya se había arrastrado con el dedo.
+  function show(i, dir, x = 0) {
+    settle(); const old = slides[at], held = old?.contains(document.activeElement) ? [...old.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1, next = slide(i), w = box.clientWidth;
+    at = i; if (next !== old) box.insertBefore(next, dots); [...dots.children].forEach((d, n) => n === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current'));
     box.paint();
-    if (tv && !type && (document.activeElement === document.body || !document.activeElement)) box.querySelector('.actions>*').focus({ preventScroll: true });
-    if (held >= 0) box.querySelectorAll('.actions>*')[held]?.focus({ preventScroll: true });
-    tmdb.meta(t.type, t.id).then(m => { if (m && items[at] === t) { name.replaceChildren(logo(m)); line.replaceChildren(facts(m)); } }, () => {});
-    if (!still) again();
+    if (tv && !type && (document.activeElement === document.body || !document.activeElement)) next.querySelector('.actions>*').focus({ preventScroll: true });
+    if (held >= 0) next.querySelectorAll('.actions>*')[held]?.focus({ preventScroll: true });
+    if (old && old !== next && dir && !still) glide([[old, x, -dir * w], [next, dir * w + x, 0]]); else settle();
+    if (!tv && items.length > 1) slide(near(1)); // la siguiente se va cargando
+    again();
+  }
+  // Deslizar con el dedo o arrastrar con el ratón. Si el gesto es vertical, la página se desplaza como siempre.
+  function release(e) {
+    if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; if (!d.on) return;
+    const w = box.clientWidth, dir = d.x < 0 ? 1 : -1, fast = Math.abs(d.x) / Math.max(1, e.timeStamp - d.t) > .35 && Math.abs(d.x) > 24;
+    if (e.type === 'pointerup' && (fast || Math.abs(d.x) > w * .22)) return show(near(dir), dir, d.x);
+    if (still) settle(); else glide([[slides[at], d.x, 0], ...(d.other && d.other !== slides[at] ? [[d.other, dir * w + d.x, dir * w]] : [])]); again();
+  }
+  if (!tv) {
+    box.addEventListener('pointerdown', e => { moved = false; if (items.length < 2 || !e.isPrimary || e.button) return; drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t: e.timeStamp, x: 0 }; });
+    box.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return; const x = e.clientX - drag.x0, y = e.clientY - drag.y0;
+      if (!drag.on) { if (Math.max(Math.abs(x), Math.abs(y)) < 8) return; if (Math.abs(y) > Math.abs(x)) { drag = null; return; } settle(); clearTimeout(heroTimer); drag.on = moved = true; try { box.setPointerCapture(e.pointerId); } catch { /* ya soltado */ } }
+      const dir = x < 0 ? 1 : -1, other = slide(near(dir)); drag.x = x;
+      if (drag.other !== other || drag.dir !== dir) { if (drag.other && drag.other !== other) { drag.other.remove(); place(drag.other, 0); } drag.other = other; drag.dir = dir; box.insertBefore(other, dots); }
+      place(slides[at], x); place(other, dir * box.clientWidth + x);
+    });
+    box.addEventListener('pointerup', release); box.addEventListener('pointercancel', release);
+    box.addEventListener('dragstart', e => e.preventDefault());
+    box.addEventListener('click', e => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true); // arrastrar sobre «Ver» no lo abre
+    let wheel = 0; box.addEventListener('wheel', e => { if (Math.abs(e.deltaX) < 12 || Math.abs(e.deltaX) < Math.abs(e.deltaY) || items.length < 2) return; e.preventDefault(); if (e.timeStamp - wheel > 700) { wheel = e.timeStamp; step(e.deltaX > 0 ? 1 : -1); } }, { passive: false }); // panel táctil del portátil
   }
   load().then(l => { if (mine !== turn) return; l = l.filter(x => x.background && x.overview);
     items = visible(l).slice(0, 5);
-    items.length ? draw() : box.remove(); }, () => box.remove());
+    if (!items.length) return box.remove(); dots = h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), onclick: () => i !== at && show(i, i > at ? 1 : -1) }))); box.replaceChildren(dots); show(0, 0); }, () => box.remove());
   return box;
 }
 nav.on.edge = (key, el) => { const b = el.closest?.('.hero'); if (!b || !['ArrowLeft', 'ArrowRight'].includes(key)) return false; b.step(key === 'ArrowRight' ? 1 : -1); return true; };
@@ -791,7 +825,7 @@ function settings(mine, part) {
     try {
       const p = pending.get() || await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site; pending.set({ pin: p.pin, check: p.check, base_url: p.base_url, user_url: p.user_url, until: Date.now() + p.expires_in * 1000 });
       // En un móvil la propia web de AllDebrid se abre con el código ya puesto: basta con confirmar y volver.
-      if (!tv && matchMedia('(pointer:coarse)').matches) adBox.replaceChildren(h('p', {}, 'Pulsa el botón, confirma en la web de AllDebrid y vuelve aquí. Se conecta solo.'), h('a', { class: 'btn main', href: full, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar'), h('p', { class: 'fine' }, 'Si te pide un código: ', h('strong', { class: 'code' }, p.pin)), busy('Esperando tu confirmación…'));
+      if (hand || (!tv && matchMedia('(pointer:coarse)').matches)) adBox.replaceChildren(h('p', {}, 'Pulsa el botón, confirma en la web de AllDebrid y vuelve aquí. Se conecta solo.'), h('a', { class: 'btn main', href: full, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar'), h('p', { class: 'fine' }, 'Si te pide un código: ', h('strong', { class: 'code' }, p.pin)), busy('Esperando tu confirmación…'));
       else adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
         h('div', { class: 'pair' }, tv ? qr(full) : null, h('p', { class: 'pin' }, p.pin)), busy('Esperando tu confirmación…'));
       if (tv) adBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -996,7 +1030,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscree
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 // En el PC lo hace la ventana; en el móvil, la escala de la página. En un navegador de escritorio ya está Ctrl +.
-const sizable = tv || !!native?.zoom || (!native?.media && matchMedia('(pointer:coarse)').matches);
+const sizable = tv || hand || !!native?.zoom || (!native?.media && matchMedia('(pointer:coarse)').matches);
 const SIZE = hand ? 'size' : 'width'; // el del móvil va aparte: el guardado antes de la 1.0.37 era para la vista de tele
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
 function scale() {

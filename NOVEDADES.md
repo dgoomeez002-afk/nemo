@@ -1,1 +1,2 @@
-- Móvil Android: arreglados los tamaños «Pequeño» y «Grande», que sacaban la página de la pantalla. Al actualizar vuelve a «Normal».
+- Portada de Inicio: pasa sola cada 5 segundos y se puede deslizar con el dedo, arrastrar con el ratón o con el panel táctil del portátil.
+- Móvil Android: el tamaño se puede elegir en todos los móviles, sin que la página se salga de la pantalla.
