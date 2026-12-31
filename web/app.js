@@ -307,6 +307,7 @@ function backdrop(src) {
 }
 function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting', 'staged'); stage.replaceChildren(); spot.replaceChildren(); view.style.paddingTop = ''; document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
 nav.on.focus = el => {
+  if (rail() && el.closest('#bar')) return true; // el menú lateral siempre está a la vista: la página no se mueve
   if (el.closest('.overlay')) return false; // en una ventana encima se desplaza su propia lista
   if (document.documentElement.classList.contains('ficha')) { // solo se desplaza la lista, nunca la ficha
     const list = el.closest('.opts,.eps'), row = el.closest('.row,.chips');
@@ -317,14 +318,14 @@ nav.on.focus = el => {
   const s = el.closest('.shelf'), t = el.item;
   if (!s || !s.parentElement.matches('#view.rows') || innerWidth < 900) {
     if (spotFor) clearSpot();
-    const top = tv && view.matches('.rows') && el.closest('.hero,#bar');
-    if (!top) return false;
+    const top = tv && view.matches('.rows') && el.closest('.hero,#bar,.beside'), tiles = el.closest('.beside .row');
+    if (!top) return false; if (tiles) tiles.scrollTo({ top: el.offsetTop - (tiles.clientHeight - el.offsetHeight) / 2, behavior: nav.glide() });
     view.querySelector('.hero')?.paint?.(); scrollTo({ top: 0, behavior: nav.glide() });
     return true;
   }
   s.last = el;
   const row = s.querySelector('.row'), pad = parseFloat(getComputedStyle(row).paddingLeft), box = el.closest('.resume') || el;
-  row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - pad, behavior: nav.glide() });
+  row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - row.getBoundingClientRect().left - pad, behavior: nav.glide() });
   // La fila en la que estás y la siguiente se ven enteras; el texto del título se queda con el hueco de arriba.
   let below = s.nextElementSibling; while (below && !below.getClientRects().length) below = below.nextElementSibling;
   const tallest = s.offsetHeight, more = below ? Math.max(tallest, below.offsetHeight) + parseFloat(getComputedStyle(view).rowGap || 18) : 0, cut = Math.round(Math.max(200, Math.min(innerHeight * .58, innerHeight - tallest - (more || tallest + 18) - 16))), root = document.documentElement;
@@ -358,15 +359,35 @@ addEventListener('wheel', e => {
 }, { passive: true });
 
 // Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
+let barFrom = null; const rail = () => document.documentElement.dataset.bar === 'lado' && innerWidth > 900;
 nav.on.step = (key, el) => {
   const panel = key === 'ArrowLeft' && el.closest?.('.panel');
   if (panel && !el.matches('input:not([readonly])')) { // desde un apartado de Ajustes se vuelve a su nombre, no al que quede más cerca
     const a = el.getBoundingClientRect(), side = [...panel.querySelectorAll('a[href],button,input')].some(x => { const b = x.getBoundingClientRect(); return b.width && b.right <= a.left + 4 && b.top < a.bottom && b.bottom > a.top; });
     if (!side) { document.querySelector('.parts [aria-pressed=true]').focus(); return true; }
   }
+  if (!document.querySelector('.overlay')) {
+    const go2 = e => { e.focus({ preventScroll: true }); if (!nav.on.focus(e)) e.scrollIntoView({ block: 'nearest', behavior: nav.glide() }); return true; }, seen = l => [...l].filter(x => x.getClientRects().length);
+    // Universos al lado de la portada: es una cuadrícula, no una fila.
+    const tiles = el.closest?.('.beside .row');
+    if (tiles) {
+      const l = [...tiles.children], i = l.indexOf(el), cols = l.filter(x => x.offsetTop === l[0].offsetTop).length, col = i % cols;
+      if (key === 'ArrowRight') return col < cols - 1 && l[i + 1] ? go2(l[i + 1]) : true; if (key === 'ArrowLeft') { if (col) return go2(l[i - 1]); const box = view.querySelector('.hero').getBoundingClientRect(), b = seen(view.querySelectorAll('.hero .copy a,.hero .copy button')).filter(x => { const r = x.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right; }).pop(); return b ? go2(b) : true; }
+      const to = l[i + (key === 'ArrowDown' ? cols : -cols)]; if (to) return go2(to);
+    }
+    // Menú en el lateral: arriba y abajo lo recorren, derecha vuelve a donde estabas e izquierda entra en él.
+    if (rail()) {
+      const bar = document.getElementById('bar'), own = bar.contains(el), items = seen(bar.querySelectorAll('#nav a,#side a,#side button'));
+      if (own && key === 'ArrowRight' && !items.some(x => { const a = el.getBoundingClientRect(), b = x.getBoundingClientRect(); return b.left >= a.right && b.top < a.bottom && b.bottom > a.top; })) { const to = barFrom?.isConnected && view.contains(barFrom) ? barFrom : seen(view.querySelectorAll('a[href],button:not([disabled]),input'))[0]; return to ? go2(to) : true; }
+      if (own && (key === 'ArrowUp' || key === 'ArrowDown')) { const to = items[items.indexOf(el) + (key === 'ArrowDown' ? 1 : -1)]; return to ? go2(to) : true; }
+      if (!own && key === 'ArrowLeft' && view.contains(el) && !el.closest('.panel,.fright,.duo>.stack') && !el.matches('input:not([readonly])')) {
+        const a = el.getBoundingClientRect(); if (!seen(view.querySelectorAll('a[href],button,input')).some(x => { const b = x.getBoundingClientRect(); return x !== el && b.right <= a.left + 4 && b.top < a.bottom && b.bottom > a.top; })) { barFrom = el; return go2(bar.querySelector('[aria-current]') || items[0]); }
+      }
+    }
+  }
   if (!tv || !['ArrowUp', 'ArrowDown'].includes(key) || !view.matches('.rows') || document.querySelector('.overlay')) return false;
   const can = e => [...e.querySelectorAll('a[href]:not([tabindex="-1"]),button:not([tabindex="-1"])')].find(x => x.getClientRects().length);
-  const all = [document.getElementById('bar'), ...view.children].filter(can), at = all.findIndex(e => e.contains(el));
+  const all = [...(rail() ? [] : [document.getElementById('bar')]), ...view.children].filter(can), at = all.findIndex(e => e.contains(el));
   if (at < 0) return false;
   const next = all[at + (key === 'ArrowDown' ? 1 : -1)]; if (!next) return true;
   const to = next.id === 'bar' ? next.querySelector('[aria-current]') || can(next) : next.last?.isConnected ? next.last : can(next);
@@ -507,7 +528,7 @@ function browse(mine, type) {
     trec: () => on && trakt.linked() && lazyShelf('Recomendadas para ti', () => trakt.forYou(), mine), tmes: () => on && trakt.ready() && lazyShelf('Más vistas este mes', () => trakt.month(), mine),
     addons: () => ext.rows().map(addonRow), ...Object.fromEntries(LISTS.map(id => [id, () => base.filter(r => r[2] === id).map(([n, f]) => lazyShelf(n, f, mine))])),
   };
-  const beside = !type && !tv && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) make.worlds = () => null;
+  const beside = !type && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) make.worlds = () => null;
   const body = type ? [on && !tv && cats(type, tmdb.genres(type)), ...(on ? tmdb.rows(type) : []).map(([n, f]) => lazyShelf(n, f, mine)), ...(kid ? [] : ext.rows(type).map(addonRow)), on && tv && cats(type, tmdb.genres(type))] : homeRows().filter(([id]) => shows(id)).map(([id]) => make[id]());
   const rows = body.flat().filter(Boolean);
   view.classList.add('rows');
@@ -965,6 +986,7 @@ function phone(mine) {
   draw();
 }
 
+let was = 0; addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - was) < 8) return; document.documentElement.classList.toggle('down', y > was && y > 120); was = y; }, { passive: true }); // el menú adaptable se encoge al bajar
 // ---------- vista previa al dejar el ratón sobre una carátula ----------
 if (!tv) {
   let peek = null, timer; const shut2 = () => { clearTimeout(timer); peek?.remove(); peek = null; };
@@ -982,7 +1004,6 @@ if (!tv) {
     if (!store.secret('tmdb')) return; const m = await tmdb.meta(t.type, t.id).catch(() => null); if (!m || peek !== box) return; line.replaceChildren(facts(m)); text.textContent = m.overview || ''; place();
     if (m.trailer && !store.kid() && store.pref('hover.trailer', false)) media.append(trailer(m.trailer, { sound: store.pref('hover.sound', false), from: store.pref('hover.from', 0) }));
   }
-  let was = 0; addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - was) < 8) return; document.documentElement.classList.toggle('down', y > was && y > 120); was = y; }, { passive: true }); // el menú adaptable se encoge al bajar
 }
 addEventListener('nemo:seen', e => { const t = e.detail; if (t?.id && store.pref('play.vote', false) && !store.vote(t.id)) setTimeout(() => { if (!document.querySelector('.overlay')) voteMenu(t, document.activeElement); }, 400); });
 
@@ -1138,7 +1159,7 @@ function settings(mine, part) {
   }
   const lines = (...k) => h('div', { class: 'lines' }, k.flat()), hasKeys = !!store.secret('tmdb');
   const catsOf = () => { const v = store.pref('home.genres', null); return v === null ? tmdb.GENRES.movie.map(([id]) => catKey('movie', id)) : v.split(',').filter(Boolean); };
-  const LANGS = [['', 'La del vídeo'], ['es', 'Español'], ['en', 'Inglés'], ['ca', 'Catalán'], ['fr', 'Francés'], ['de', 'Alemán'], ['it', 'Italiano'], ['pt', 'Portugués'], ['ja', 'Japonés'], ['ko', 'Coreano']], phoneWide = !tv && matchMedia('(min-width:901px)').matches;
+  const LANGS = [['', 'La del vídeo'], ['es', 'Español'], ['en', 'Inglés'], ['ca', 'Catalán'], ['fr', 'Francés'], ['de', 'Alemán'], ['it', 'Italiano'], ['pt', 'Portugués'], ['ja', 'Japonés'], ['ko', 'Coreano']], wide = matchMedia('(min-width:901px)').matches, phoneWide = !tv && matchMedia('(min-width:901px)').matches;
   const heroCats = after => { const rows = ext.rows(), on = () => store.pref('hero.cats', '').split('|').filter(Boolean); return rows.length ? h('div', { class: 'dsub' }, h('p', {}, 'Elige hasta dos catálogos de tus addons:'), rows.map(r => { const b = h('button', { class: 'lin pickone', 'aria-pressed': String(on().includes(r[2])), onclick: () => { let l = on(); if (l.includes(r[2])) l = l.filter(x => x !== r[2]); else if (l.length > 1) return toast('Ya hay dos. Quita uno antes.'); else l.push(r[2]); store.setPref('hero.cats', l.join('|')); store.setPref('hero.src', 'cat'); fresh2(); after?.(); b.setAttribute('aria-pressed', String(l.includes(r[2]))); } }, say(r[0], r[3]), icon('check')); return b; })) : h('p', {}, 'Tus addons no tienen catálogos.'); };
   const portada = () => { const list = [['auto', 'Automática', 'Las tendencias de la semana'], ...(kid ? [] : [['top', 'Top 10 de hoy']]), ['lista', 'De mis favoritos'], ...(kid || !ext.rows().length ? [] : [['cat', 'De mis addons', 'Hasta dos catálogos']]), ['off', 'Sin portada']];
     return lin('Portada', 'La imagen grande de arriba. En automática salen las tendencias.', () => list.find(x => x[0] === heroFrom())?.[1], b => { const box = h('div', { class: 'dlist' }), draw = held => { box.replaceChildren(...list.map(([v, t, n]) => h('button', { class: 'lin pickone', 'data-v': v, 'aria-pressed': String(heroFrom() === v), onclick: () => { store.setPref('home.hero', v !== 'off'); if (v !== 'off') store.setPref('hero.src', v); fresh2(); b.paint(); draw(v); } }, say(t, n), icon('check'))), heroFrom() === 'cat' ? heroCats(b.paint) : ''); if (held) box.querySelector(`[data-v="${held}"]`).focus({ preventScroll: true }); }; draw(); drawer(b, 'Portada', 'La imagen grande de arriba.', box); }); };
@@ -1164,10 +1185,11 @@ function settings(mine, part) {
       choose('look', 'Tema de la app', 'Se ve al momento en toda la app. Clásico lleva carátulas verticales. El color sigue siendo el de tu perfil.', LOOKS.map(([id, n]) => [id, n, '', mock(id)]), 'nemo'),
       lin('Color', 'Colores listos, paleta y ajuste exacto.', () => THEMES.find(x => x[0] === store.pref('theme', ''))?.[1] || store.pref('theme', ''), b => { const box = drawer(b, 'Color', '', colorPicker()); popup.done = () => b.paint(); box.classList.add('wider'); }),
       sizeRow, posterRow(),
-      tv ? null : [choose('hero.size', 'Tamaño de la portada', 'Lo alta que es la imagen grande que va pasando en Inicio.', [['', 'Grande', '', look3('g')], ['media', 'Mediana', '', look3('m')], ['baja', 'Pequeña', '', look3('p')]], ''),
-        phoneWide ? choose('hero.side', 'Al lado de la portada', 'La portada se estrecha y deja sitio a la derecha.', [['', 'Nada', 'Ocupa todo el ancho', look3('m')], ['universos', 'Universos', 'Los que elijas en Inicio › Universos', look3('u')]], '') : null],
+      [choose('hero.size', 'Tamaño de la portada', 'Lo alta que es la imagen grande que va pasando en Inicio.', [['', 'Grande', '', look3('g')], ['media', 'Mediana', '', look3('m')], ['baja', 'Pequeña', '', look3('p')]], ''),
+        wide ? choose('hero.side', 'Al lado de la portada', 'La portada se estrecha y deja sitio a la derecha.', [['', 'Nada', 'Ocupa todo el ancho', look3('m')], ['universos', 'Universos', 'Los que elijas en Inicio › Universos', look3('u')]], '') : null],
       choose('bg.home', 'Fondo de Inicio', 'Cómo se mezcla la portada con el resto de la pantalla.', FONDOS, 'normal'), choose('bg.page', 'Fondo de las fichas', 'Cómo se ve la imagen detrás de cada título.', FONDOS, 'normal'),
-      phoneWide ? [choose('bar.pos', 'Menú', 'Arriba o en un lateral, solo en pantallas anchas.', [['arriba', 'Arriba'], ['lado', 'En el lateral']], 'arriba'), choose('bar.style', 'Estilo del menú', 'Con nombres, solo con iconos o que se encoja solo.', [['abierta', 'Siempre con nombres'], ['compacta', 'Solo iconos'], ['adaptable', 'Adaptable', 'Se encoge al bajar; en el lateral, se abre al acercar el ratón']], 'abierta')] : null,
+      !wide ? choose('bar.style', 'Estilo del menú', 'La barra de abajo, con nombres o solo con iconos.', [['abierta', 'Con nombres'], ['compacta', 'Solo iconos']], 'abierta') : null,
+      wide ? [choose('bar.pos', 'Menú', 'Arriba o en un lateral, solo en pantallas anchas.', [['arriba', 'Arriba'], ['lado', 'En el lateral']], 'arriba'), choose('bar.style', 'Estilo del menú', 'Con nombres, solo con iconos o que se encoja solo.', [['abierta', 'Siempre con nombres'], ['compacta', 'Solo iconos'], ['adaptable', 'Adaptable', 'Se encoge al bajar; en el lateral, se abre al acercar el ratón']], 'abierta')] : null,
       kid ? null : sw('tab.alldebrid', 'AllDebrid en el menú', 'Si lo quitas, tus archivos siguen en Ajustes › Cuentas y claves.', true),
       phoneWide ? [sw('hover.on', 'Vista previa al pasar el ratón', 'Una ficha más grande al dejar el ratón sobre una carátula.', false), choose('hover.wait', 'Espera de la vista previa', 'Cuánto hay que dejar el ratón encima.', [[.5, 'Medio segundo'], [1, '1 segundo'], [2, '2 segundos'], [3, '3 segundos']], 1),
         kid ? null : [sw('hover.trailer', 'Tráiler en la vista previa', 'Si hay uno disponible.', false), sw('hover.sound', 'Tráiler con sonido', 'Apagado, suena en silencio.', false), choose('hover.from', 'Dónde empieza el tráiler', 'Para saltarse los rótulos del principio.', [[0, 'Desde el principio'], [5, 'A los 5 segundos'], [10, 'A los 10 segundos'], [20, 'A los 20 segundos'], [30, 'A los 30 segundos']], 0)]] : null,
@@ -1267,8 +1289,8 @@ function settings(mine, part) {
   }
   if (kid) for (const k of Object.keys(panels)) if (!['apariencia', 'inicio', 'ficha', 'reproduccion', 'audio', 'sistema'].includes(k)) delete panels[k];
   part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema' }[part] || part; if (!panels[part]) part = 'apariencia';
-  const panel = h('div', { class: 'panel' });
-  const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, name)));
+  const PIC = { conectores: 'key', addons: 'cloud', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
+  const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, icon(PIC[id]), h('span', {}, name))));
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
     [...menu.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.part === id ? 'true' : 'false'));
