@@ -8,11 +8,11 @@ const getClient = () => client || (client = new WebTorrent());
 export function supported() {
   return typeof RTCPeerConnection === 'function' && typeof ReadableStream === 'function';
 }
-  if (typeof source === 'string' && !/^magnet:\?/i.test(source) && !/^https?:\/\//i.test(source)) {
+
 export function addTorrent(source, onUpdate = () => {}) {
   if (!supported()) throw new Error('Este navegador no dispone de WebRTC para leer torrents.');
   if (active) throw new Error('Ya hay un torrent cargado. Deténlo antes de abrir otro.');
-  if (typeof source === 'string' && !/^magnet:\\?/i.test(source) && !/^https?:\\/\\//i.test(source)) {
+  if (typeof source === 'string' && !/^magnet:\?/i.test(source) && !/^https?:\/\//i.test(source)) {
     throw new Error('Pega un enlace magnet o una URL HTTP/HTTPS a un archivo .torrent.');
   }
   return new Promise((resolve, reject) => {
