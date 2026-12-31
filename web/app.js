@@ -452,10 +452,12 @@ async function detail(mine, type, id, vid) {
     return sources(mine, body, saved, vid, label, { logo: m.logo, overview: ep?.overview || m.overview }, m);
   }
   const eps = h('div', { class: 'eps' }), chips = m.seasons.map(s => h('button', { onclick: () => season(s.n) }, s.name));
+  // En el móvil las temporadas van en un desplegable; en pantallas anchas, como botones.
+  const drop = m.seasons.length > 1 ? h('select', { 'aria-label': 'Temporada', onchange: e => season(+e.target.value) }, m.seasons.map(s => h('option', { value: s.n }, s.name))) : null;
   let pick = 0;
   async function season(n) {
     const me = ++pick;
-    chips.forEach((c, i) => c.setAttribute('aria-pressed', m.seasons[i].n === n));
+    chips.forEach((c, i) => c.setAttribute('aria-pressed', m.seasons[i].n === n)); if (drop) drop.value = n;
     eps.replaceChildren(busy('Cargando episodios…'));
     try {
       const vs = await m.loadSeason(n); if (me !== pick) return;
@@ -464,7 +466,7 @@ async function detail(mine, type, id, vid) {
           h('span', {}, h('strong', {}, `${v.episode}. ${v.title || 'Episodio'}`), h('small', {}, [v.released, p?.done && 'Visto'].filter(Boolean).join(' · ')), h('span', { class: 'plot' }, v.overview))); }));
     } catch (e) { if (me === pick) eps.replaceChildren(busy(e.message)); }
   }
-  body.append(h('div', { class: 'chips' }, chips), eps);
+  body.append(...(drop ? [h('label', { class: 'pick' }, drop, icon('next'))] : []), h('div', { class: 'chips' + (drop ? ' seasons' : '') }, chips), eps);
   const latest = Number(/^T(\d+) E/.exec(store.lastOf(id)?.sub || '')?.[1] ?? NaN);
   season((m.seasons.find(x => x.n === latest) || m.seasons[0]).n);
 }

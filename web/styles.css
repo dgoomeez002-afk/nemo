@@ -155,3 +155,5 @@ html{touch-action:pan-x pan-y}@media(max-width:900px){.parts{flex-wrap:wrap;over
 /* Buscador con las categorías al lado; en el móvil, debajo, y se apartan al buscar. */
 .seek{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);align-items:center}.seek .cats a{padding:9px 18px;font-size:1rem;border-radius:12px;min-height:46px;box-sizing:border-box;display:flex;align-items:center}
 @media(min-width:901px){.seek{grid-template-columns:minmax(300px,5fr) minmax(0,8fr);gap:18px}.seek .cats{padding-left:4px;margin-left:0}.seek .slide.prev{left:0}}@media(max-width:900px){.seek.asked>:not(form){display:none}}
+@media(max-width:1099px){html:not(.tv) .quota span{display:none}}
+.pick{display:none;position:relative}@media(max-width:900px){html:not(.tv) .pick{display:block}html:not(.tv) .seasons{display:none}}.pick select{-webkit-appearance:none;appearance:none;width:100%;min-height:52px;padding:0 52px 0 18px;border-radius:14px;font-weight:700;font-size:1.05rem}.pick option{color:#111;background:#fff}.pick .ic{position:absolute;right:16px;top:50%;width:22px;height:22px;transform:translateY(-50%) rotate(90deg);pointer-events:none}

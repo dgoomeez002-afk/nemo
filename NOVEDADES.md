@@ -2,4 +2,5 @@
 - Los perfiles infantiles con límite ven en Inicio el tiempo que les queda.
 - Ajustes aprovecha toda la pantalla: Inicio en dos columnas, el color debajo, y un editor de perfiles más claro.
 - El tiempo de vídeo se elige por semana o día a día, y se ve lo que queda hoy.
+- Móvil: las temporadas de una serie se eligen en un desplegable.
 - Buscador: las categorías están arriba, al lado del cuadro de búsqueda.
