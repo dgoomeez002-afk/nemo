@@ -139,7 +139,7 @@ export function saveProgress(key, info, pos, dur) {
 export const seenOf = id => { const m = read(own('seen'), {})[id] || {}; return vid => vid in m ? !!m[vid] : !!progress(vid)?.done; };
 export const seenCount = (id, season) => Object.entries(read(own('seen'), {})[id] || {}).filter(([k, v]) => v && Number(k.split(':').at(-2)) === season).length;
 export function setSeen(id, vids, on, clear = true) {
-  const all = read(own('seen'), {}), m = all[id] ||= {}; for (const v of vids) m[v] = on ? 1 : 0; write(own('seen'), all);
+  const all = read(own('seen'), {}), m = all[id] = all[id] || {}; for (const v of vids) m[v] = on ? 1 : 0; write(own('seen'), all);
   if (clear) { const p = read(own('progress'), {}); for (const v of vids) delete p[v]; write(own('progress'), p); } // deja de salir en Seguir viendo
 }
 // Favoritos y películas vistas, para las marcas de las carátulas. Se recalcula solo si algo ha cambiado: hay cientos de carátulas.

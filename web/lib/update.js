@@ -16,7 +16,7 @@ export const lines = body => String(body || '').split(/\n-{3,}\s*\n/)[0].split('
 export const notes = body => h('div', { class: 'notes' }, lines(body).map(([li, t]) => h('p', { class: li ? 'li' : 'sub' }, t)));
 let past = null;
 export function history() {
-  past ||= json(LATEST.replace('/latest', '?per_page=12'), { headers: { Accept: 'application/vnd.github+json' } }).then(({ status, data }) => {
+  past = past || json(LATEST.replace('/latest', '?per_page=12'), { headers: { Accept: 'application/vnd.github+json' } }).then(({ status, data }) => {
     if (status !== 200) throw new Error('No se han podido cargar las novedades. Prueba más tarde.');
     return data.map(r => ({ version: r.tag_name.replace('v', ''), name: 'Nemo ' + r.tag_name.replace('v', ''), date: new Date(r.published_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }), body: r.body }));
   }).catch(e => { past = null; throw e; });

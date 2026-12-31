@@ -4,6 +4,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 26 }), wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, f, ms = 40000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await f(); if (last) return last; } catch (e) { last = e.message; } await wait(500); } throw new Error('No llega: ' + what + ' (' + JSON.stringify(last) + ')'); };
 mkdirSync('capturas', { recursive: true }); const shot = n => writeFileSync(`capturas/${n}.png`, adb('exec-out', 'screencap', '-p'));
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); await wait(8000);
 adb('shell', 'am', 'start', '-W', '-n', 'app.nemo.tv/.MainActivity');
 const page = await until('la interfaz', async () => { adb('forward', 'tcp:9222', 'localabstract:webview_devtools_remote_' + adb('shell', 'pidof', 'app.nemo.tv').toString().trim()); return (await (await fetch('http://127.0.0.1:9222/json')).json()).find(p => p.url.includes('appassets')); }, 120000);
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -22,6 +23,7 @@ ok('nada se sale por los lados', await js('document.documentElement.scrollWidth<
 await js("location.hash='#/ajustes/conectores';0"); await until('ajustes', () => js("!!document.querySelector('input[aria-label=\"Clave de TMDB\"]')")); await wait(800); shot('1-conectar');
 ok('botones para conectar', await js("['Conectar AllDebrid','Conseguir mi clave de TMDB','Pegar la clave copiada'].every(t=>document.body.innerText.includes(t))"));
 await tap("document.querySelector('input[aria-label=\"Clave de TMDB\"]')"); await wait(1500); adb('shell', 'input', 'text', 'hola123'); await wait(1000); shot('2-teclado');
+console.log('foco', await js("document.activeElement.tagName+' '+(document.activeElement.getAttribute('aria-label')||'')+' '+document.hasFocus()"), /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window').toString())?.[0]);
 ok('se puede escribir', await js("document.querySelector('input[aria-label=\"Clave de TMDB\"]').value==='hola123'"));
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await wait(800);
 ok('leer lo copiado no falla', typeof await js('NemoNative.clip()') === 'string');

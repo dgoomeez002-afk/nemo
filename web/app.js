@@ -553,7 +553,7 @@ function sources(mine, body, t, vid, sub, extra, show) {
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
     for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s, fit: fit(s) }) : closed++;
-    for (const x of all) x.el ||= option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
+    for (const x of all) x.el = x.el || option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     all.sort((x, y) => x.fit - y.fit || x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
   }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });

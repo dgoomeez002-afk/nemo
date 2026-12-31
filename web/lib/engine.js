@@ -8,7 +8,7 @@ const names = (() => { try { return new Intl.DisplayNames('es', { type: 'languag
 export function language(code) {
   if (!code || /^(und|mis|zxx)$/.test(code)) return '';
   let n; try { n = names?.of(code); } catch { /* código desconocido */ }
-  n ||= code; return n[0].toUpperCase() + n.slice(1);
+  n = n || code; return n[0].toUpperCase() + n.slice(1);
 }
 const CODECS = [[/eac3-joc/, 'Dolby Digital+ Atmos'], [/eac3|ec-3/, 'Dolby Digital+'], [/ac3|ac-3/, 'Dolby Digital'], [/true-hd/, 'Dolby TrueHD'], [/dts/, 'DTS'], [/mp4a|aac/, 'AAC'], [/opus/, 'Opus'], [/flac/, 'FLAC'], [/vorbis/, 'Vorbis'], [/audio\/mpeg/, 'MP3'],
   [/subrip/, 'SRT'], [/ssa/, 'ASS'], [/vtt/, 'VTT'], [/pgs|vobsub|dvbsubs/, 'Imagen'], [/dolby-vision/, 'Dolby Vision'], [/hevc/, 'HEVC'], [/av01/, 'AV1'], [/avc/, 'H.264'], [/vp9/, 'VP9']];
