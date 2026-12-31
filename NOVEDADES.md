@@ -1,2 +1,1 @@
-- Portada de Inicio: pasa sola cada 5 segundos y se puede deslizar con el dedo, arrastrar con el ratón o con el panel táctil del portátil.
-- Móvil Android: el tamaño se puede elegir en todos los móviles, sin que la página se salga de la pantalla.
+- Fuentes: ahora aparecen todas las que dan tus addons. Las que Nemo no puede abrir van al final, atenuadas y con el motivo.

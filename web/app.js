@@ -574,21 +574,23 @@ function sources(mine, body, t, vid, sub, extra, show) {
   if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
   body.append(filters, out, state);
   const subs = ext.subtitles(t.type, vid).catch(() => []), all = [], start = document.activeElement;
-  let only = '', left = from.length, closed = 0; const failed = [];
+  let only = '', left = from.length; const failed = [], closed = []; // closed: fuentes que se enseñan aunque Nemo no las pueda abrir
   function draw() {
-    const kinds = [...new Set(all.map(x => x.q.res || 'Otras'))], held = document.activeElement;
+    const kinds = [...new Set([...all, ...closed].map(x => x.q.res || 'Otras'))], held = document.activeElement;
     if (only && !kinds.includes(only)) only = '';
     filters.replaceChildren(...(kinds.length > 1 ? ['', ...kinds].map(k => h('button', { 'aria-pressed': only === k ? 'true' : 'false', onclick: () => { only = k; draw(); [...filters.children].find(c => c.textContent === (k || 'Todas'))?.focus(); } }, k || 'Todas')) : []));
-    out.replaceChildren(...all.filter(x => !only || (x.q.res || 'Otras') === only).map(x => x.el));
+    const pass = l => l.filter(x => !only || (x.q.res || 'Otras') === only).map(x => x.el), off = pass(closed);
+    out.replaceChildren(...pass(all), ...(off.length ? [h('p', { class: 'offhead' }, 'No se pueden abrir en Nemo'), ...off] : []));
     if (held !== document.activeElement && held?.isConnected) held.focus({ preventScroll: true });
-    state.textContent = [left ? 'Buscando en más addons…' : all.length ? '' : 'No hay ninguna fuente que se pueda abrir.', closed ? `${closed} resultado${closed > 1 ? 's' : ''} no compatible${closed > 1 ? 's' : ''}: no ${closed > 1 ? 'son enlaces' : 'es un enlace'} de vídeo directo${closed > 1 ? 's' : ''}.` : '', ...failed].filter(Boolean).join(' ');
+    state.textContent = [left ? 'Buscando en más addons…' : all.length ? '' : 'No hay ninguna fuente que se pueda abrir.', ...failed].filter(Boolean).join(' ');
     // En la tele, el foco pasa a la primera fuente si aún no se ha tocado nada.
     if (tv && all.length && start?.closest?.('.menu') && document.activeElement === start) out.querySelector('.opt')?.focus({ preventScroll: true });
   }
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
-    for (const s of ss) opens(s) && (!store.kid() || webUrl(s.url)) ? all.push({ q: quality(s), s, fit: fit(s) }) : closed++;
+    for (const s of ss) { if (opens(s) && (!store.kid() || webUrl(s.url))) all.push({ q: quality(s), s, fit: fit(s) }); else if (!store.kid()) { const q = quality(s); closed.push({ q, el: shut(s, q, a.manifest.name) }); } }
     for (const x of all) x.el = x.el || option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
+    closed.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
     all.sort((x, y) => x.fit - y.fit || x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
   }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
 }
@@ -621,10 +623,16 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
   const subs = await wait(ext.subtitles(t.type, ep.id), 4000, []);
   return mediaOf({ ...best, t, vid: ep.id, sub: epName(ep), subs, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
 }
+const srcText = (s, q, notes) => [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
+  h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, notes.filter(Boolean).join(' · ')))];
+// Se ve en la lista, pero no se abre: el addon no ha dado un enlace de vídeo directo.
+function shut(s, q, addon) {
+  const why = s.infoHash ? 'es un torrent, no un enlace directo' : 'no trae un enlace de vídeo directo';
+  return h('button', { class: 'opt src off', 'aria-disabled': 'true', onclick: () => toast('Nemo no puede abrir esta fuente: ' + why + '.') }, srcText(s, q, [addon, why]));
+}
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
-  const kids = [h('span', { class: 'res' }, q.res || 'Vídeo'), h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join('  ·  ') || (s.name || 'Ver').split('\n')[0]),
-    h('span', { class: 'plot' }, (s.description || s.title || s.name || '').replace(/\s*\n\s*/g, ' · ')), h('small', {}, [addon, !direct && 'se abre fuera de Nemo', direct && ['', 'puede salir sin sonido aquí', 'puede no abrirse aquí'][fit(s)]].filter(Boolean).join(' · ')))];
+  const kids = srcText(s, q, [addon, !direct && 'se abre fuera de Nemo', direct && ['', 'puede salir sin sonido aquí', 'puede no abrirse aquí'][fit(s)]]);
   if (!direct) return h('a', { class: 'opt src', href: page, target: '_blank', rel: 'noopener noreferrer' }, kids);
   return h('button', { class: 'opt src', onclick: async () => {
     const mine = turn, more = await Promise.race([subs, new Promise(r => setTimeout(r, 2500, []))]);
