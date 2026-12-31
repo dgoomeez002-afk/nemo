@@ -29,7 +29,15 @@ test('calidad', () => {
   assert.equal(q.res, '4K'); assert.deepEqual(q.tags, ['Dolby Vision', 'HDR', '5.1', 'Castellano']); assert.equal(q.bytes, 12.5e9);
   assert.equal(quality({ name: 'algo' }).res, ''); assert.equal(quality({ behaviorHints: { filename: 'a.1080p.mkv' } }).res, '1080p');
 });
-const { parse } = await import('../web/lib/skip.js');
+const { parse, parseTidb, fromChapters, mix } = await import('../web/lib/skip.js');
+const mk = (...a) => a.map(([t, name]) => ({ t, name }));
+test('saltos: capítulos del archivo, versión por duración y prioridad', () => {
+  const file = fromChapters(mk([0, 'Previously on'], [40, 'Capítulo 2'], [100, 'Intro'], [160, 'Opening scene'], [1300, 'End Credits']), 1400);
+  assert.deepEqual(file, { list: [{ label: 'Saltar resumen', start: 0, end: 40 }, { label: 'Saltar introducción', start: 100, end: 160 }], outro: 1300 });
+  const d = { group_duration_ms: 1400000, intro: [{ start_ms: null, end_ms: 61000 }], credits: [{ start_ms: 1310000, end_ms: null }] };
+  assert.deepEqual(parseTidb(d, 1405), { list: [{ label: 'Saltar introducción', start: 0, end: 61 }], outro: 1310 }); assert.deepEqual(parseTidb(d, 2600).list, []);
+  assert.equal(mix([file, parseTidb(d, 1400)]).list[1].start, 100); assert.equal(mix([{ list: [], outro: null }, parseTidb(d, 1400)]).list[0].end, 61);
+});
 test('introducciones', () => assert.deepEqual(parse({ intro: { start_sec: 3, end_sec: 60 }, recap: null }), [{ label: 'Saltar introducción', start: 3, end: 60 }]));
 const { palette, hsl, hex, contrast } = await import('../web/lib/color.js');
 test('colores propios legibles', () => {
