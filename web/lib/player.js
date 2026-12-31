@@ -1,15 +1,16 @@
 // Interfaz del reproductor, común a la tele, el PC y el iPhone. El vídeo lo pone engine.js.
 import { h, toast, webUrl, icon } from './dom.js';
-import { native, http, bytes, frame } from './http.js';
+import { native, onTv, http, bytes, frame } from './http.js';
 import { cues, pick } from './subs.js';
 import { chapters } from './chapters.js';
 import { fromChapters, mix, online } from './skip.js';
 import { androidEngine, language } from './engine.js';
+import { canCast, devices, castEngine, showBar, hideBar, stopCast, casting } from './cast.js';
 import { deskEngine } from './desk.js';
 import { diagnose } from './web-media.js';
 import * as store from './store.js';
 
-const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = !!native?.load;
+const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
 const two = n => String(n).padStart(2, '0');
 const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60) % 60; return s >= 3600 ? `${Math.floor(s / 3600)}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`; };
 const hour = t => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -29,6 +30,7 @@ export function play(media) {
   const memory = media.series && media.info?.id; let heard = false, read = false; // audio y subtítulos recordados de la serie
   let ep = null, asked = 0, job = null, busyNext = false, tries = 0, retryAt = 0, up = null, noNext = false, leaving = false; // siguiente episodio
   let cuts = [], outro = null, web = null, looked = false, gone = null; // saltos de resumen e introducción, y comienzo de los créditos
+  let upright = false; // en el móvil: girar o no la pantalla
   const now = () => s.pos + (s.playing && !s.buffering ? Math.min(2, (Date.now() - at) / 1000) * speed : 0);
 
   // ---------- piezas ----------
@@ -44,19 +46,27 @@ export function play(media) {
     : h('div', { class: 'actions' }, h('button', { class: 'main', tabindex: '-1', onclick: () => nextNow() }, 'Ver ahora'), h('button', { tabindex: '-1', onclick: () => dropNext() }, 'Cancelar')));
   const about = div('pabout', h('small', {}, 'Estás viendo'), webUrl(media.logo) ? h('img', { class: 'logo', src: media.logo, alt: name, onerror: e => e.target.replaceWith(h('strong', {}, name)) }) : h('strong', {}, name),
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
+  // En Safari y en Chrome para Android, el propio navegador sabe mandar el vídeo (AirPlay o Cast).
+  const beam = !tv && !canCast() && !media.file && ('webkitShowPlaybackTargetPicker' in HTMLVideoElement.prototype || ('remote' in HTMLVideoElement.prototype && matchMedia('(pointer:coarse)').matches));
+  const sendTo = !tv && !media.file && (canCast() || beam) ? btn(icon('cast'), 'Ver en otra pantalla', () => elsewhere()) : null;
+  const away = h('div', { class: 'away', hidden: true });
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
-    tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), kidAt, nowAt);
+    tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), sendTo, kidAt, nowAt);
   const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
-  const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, upBox, sheet, problem);
+  const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, skip, upBox, sheet, problem);
   document.body.append(box); document.documentElement.classList.add('playing');
-  const engine = tv ? androidEngine(state) : deskEngine(state, box);
+  const here = () => native?.load ? androidEngine(state) : deskEngine(state, box);
+  let screen = media.carry?.cast || null, engine = screen ? castEngine(state, screen, media, media.carry.attached) : here();
+  hideBar(); if (!screen) native?.screen?.(true);
 
   // ---------- estado ----------
   function state(n) {
     if (closed) return;
     const was = s; s = n; at = Date.now();
+    if (n.error && screen) { toast(n.error); return comeHome(was.pos || from); }
     if (n.error) { if (n.error === 'formato') return fail(); close(); return toast('No se ha podido reproducir: ' + n.error); }
+    if (n.stopped && screen) { toast('Se ha parado en ' + screen.name + '.'); return close(); }
     if (n.ended) return ended();
     recall();
     if (was.playing && !n.playing && !n.buffering) save();
@@ -64,6 +74,17 @@ export function play(media) {
     if (!was.dur && n.dur) wake(4000); // los controles se ven al arrancar, aunque haya tardado
     paint();
   }
+  // ---------- ver en otra pantalla ----------
+  function drawAway() {
+    away.hidden = !screen; box.classList.toggle('faraway', !!screen); if (!screen) return;
+    away.replaceChildren(icon('cast'), h('p', {}, 'Viendo en'), h('strong', {}, screen.name), h('button', { tabindex: '-1', onclick: () => comeHome(now()) }, 'Seguir aquí'));
+  }
+  function elsewhere() {
+    if (beam) { const v = engine.video; if (!v || v.src.startsWith('blob:')) return toast('Este vídeo no se puede enviar desde el navegador.'); return v.webkitShowPlaybackTargetPicker ? v.webkitShowPlaybackTargetPicker() : v.remote.prompt().catch(e => { if (e.name === 'NotFoundError') toast('No aparece ningún aparato en la red.'); }); }
+    devices(d => { const t = now(), old = screen; screen = d; if (old) engine.destroy(true); else { engine.destroy(); dropEye(); } s = { ...s, playing: false, buffering: true, audio: [], text: [] }; heard = read = true; sub = null; native.screen?.(false); engine = castEngine(state, d, media); engine.load(url, t, media.headers || {}); drawAway(); wake(6000); }, screen ? ['Seguir en el móvil', () => comeHome(now())] : null);
+  }
+  function comeHome(t) { engine.destroy(); screen = null; s = { ...s, playing: false, buffering: true, audio: [], text: [], error: null }; heard = read = false; native.screen?.(true); engine = here(); engine.load(url, t, media.headers || {}); if (speed !== 1) engine.speed(speed); drawAway(); wake(5000); }
+  drawAway();
   // ---------- audio y subtítulos de la serie ----------
   const keep = v => { if (memory) store.setTracks(memory, v); };
   const same = (list, want) => list.find(t => t.lang === want.lang && t.label === want.label) || list.find(t => t.lang && t.lang === want.lang);
@@ -104,12 +125,12 @@ export function play(media) {
     if (leaving || closed || !ep) return; leaving = true; upBox.hidden = true; engine.pause(); wait.classList.add('on'); if (!up) toast('Buscando el siguiente episodio…');
     const m = up || await Promise.race([search(), new Promise(ok => setTimeout(ok, 25000, null))]);
     if (closed) return; if (m) return goNext(m);
-    if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
+    if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (screen) stopCast(); native?.screen?.(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
   }
   function dropNext() { noNext = true; paint(); }
   function goNext(m) {
     if (!m || closed) return; if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur);
-    m.carry = { speed, sleep, sleepAt, fit }; close(true); media.onnext(m);
+    m.carry = { speed, sleep, sleepAt, fit, cast: screen }; close(true); media.onnext(m);
   }
   function ended() {
     if (leaving) return;
@@ -144,7 +165,7 @@ export function play(media) {
     time.textContent = clock(t); chap.textContent = chapter(aimAt)?.name || ''; left.textContent = d ? '-' + clock(d - t) : ''; ends.textContent = d ? 'Termina a las ' + hour(Date.now() + (d - t) / speed * 1000) : ''; nowAt.textContent = hour(Date.now()); showKid();
     if (pp.dataset.on !== String(!!s.playing)) { pp.dataset.on = !!s.playing; pp.replaceChildren(icon(s.playing ? 'pause' : 'play')); pp.setAttribute('aria-label', s.playing ? 'Pausar' : 'Reproducir'); }
     wait.classList.toggle('on', !!s.buffering || leaving);
-    box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
+    box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
     const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : engine.say?.(t) || ''; if (text.textContent !== say) text.textContent = say;
@@ -158,7 +179,7 @@ export function play(media) {
 
   // ---------- buscar con miniaturas ----------
   const pics = new Map(); let eye = null, busy = false, want = null;
-  const canShow = () => !/\.m3u8(\?|$)/i.test(url) && !(tv && s.w > 1920); // en 4K la tele necesita el decodificador entero para el vídeo
+  const canShow = () => !/\.m3u8(\?|$)/i.test(url) && !screen && !(native?.load && s.w > 1920); // en 4K la tele necesita el decodificador entero para el vídeo
   async function photos(t) {
     want = t; if (busy) return; busy = true;
     while (want != null && !closed && mode === 'scrub') {
@@ -222,7 +243,7 @@ export function play(media) {
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
       tv || store.kid() || media.file ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
-      tv || native?.media || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si Nemo puede leer este vídeo aquí, y por qué no', false, check),
+      native || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si Nemo puede leer este vídeo aquí, y por qué no', false, check),
       !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
   function panel() {
@@ -271,7 +292,7 @@ export function play(media) {
     if (!upBox.hidden) return dropNext();
     close();
   }
-  function full() { if (tv) return; if (iOS) return engine.video.webkitEnterFullscreen?.(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); }
+  function full() { if (tv) return; if (hand) { upright = !upright; return native.screen(!upright); } if (iOS) return engine.video.webkitEnterFullscreen?.(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); }
   const finger = () => matchMedia('(pointer:coarse)').matches; let lastTap = 0;
   box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && mode === '') wake(2500); });
   box.addEventListener('click', e => {
@@ -305,7 +326,7 @@ export function play(media) {
   }
   function fail() {
     if (!problem.hidden) return;
-    if (tv) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
+    if (native?.load) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, media.file ? 'El archivo está dañado, o su imagen lleva un formato que no se puede leer aquí.' + (native?.media ? '' : ' Pruébalo en la app de Nemo para PC o Mac.') : native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'El navegador no entiende el formato, o el servidor no deja que una web lea el archivo. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en la app de Nemo para PC, Mac o tele, o en VLC.')),
       h('div', { class: 'actions' }, store.kid() || media.file ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, native?.media || store.kid() || media.file ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() && !media.file ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
@@ -314,12 +335,15 @@ export function play(media) {
   function close(moving) {
     if (closed) return;
     if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
-    engine.destroy(); dropEye(); if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    const stay = screen && !s.ended && !s.error && !s.stopped && !store.kid(); engine.destroy(!!screen && (moving || stay)); dropEye(); if (!moving) native?.screen?.(false);
+    if (!moving && stay) showBar(x => play({ ...x.media, carry: { speed, sleep: 0, sleepAt: 0, fit, cast: x.device, attached: true } }));
+    if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
   }
   box.close = close; box.back = goBack;
+  box.remote = { state: () => ({ ...s, pos: now() }), cmd: (n, a, b) => { if (n === 'audio' || n === 'text') { const t = s[n].find(x => x.g === a && x.t === b) || null; n === 'text' && t && (sub = null); engine[n](t); } else if (n === 'seek') seek(a); else if (n === 'stop') close(); else if (n === 'play' || n === 'pause') { engine[n](); wake(); } else if (n === 'speed') { speed = a; engine.speed(a); } } };
   // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
-  let mute = tv ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido. ' + (engine.why?.() || 'El audio de este vídeo no es compatible aquí.') + ' Prueba otra fuente' + (store.kid() ? '.' : ' o la app de Nemo.')); };
+  let mute = native?.load ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido. ' + (engine.why?.() || 'El audio de este vídeo no es compatible aquí.') + ' Prueba otra fuente' + (store.kid() ? '.' : ' o la app de Nemo.')); };
   const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); if (looked) recut(); } }, () => {});

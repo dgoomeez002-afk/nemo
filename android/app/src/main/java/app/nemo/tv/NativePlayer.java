@@ -1,6 +1,8 @@
 package app.nemo.tv;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.os.Build;
@@ -21,6 +23,7 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -66,7 +69,10 @@ final class NativePlayer {
             number = m.optInt("n");
             DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent("Nemo/1.0")
                 .setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers);
-            player = new ExoPlayer.Builder(activity, new DefaultRenderersFactory(activity).setEnableDecoderFallback(true))
+            // El búfer se ajusta a la memoria del aparato: en teles modestas, el de serie puede agotarla con vídeos 4K.
+            int mb = ((ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE)).getLargeMemoryClass(), room = Math.max(24, Math.min(120, mb / 3));
+            DefaultLoadControl load = new DefaultLoadControl.Builder().setBufferDurationsMs(20000, 60000, 1500, 3000).setTargetBufferBytes(room << 20).setPrioritizeTimeOverSizeThresholds(false).build();
+            player = new ExoPlayer.Builder(activity, new DefaultRenderersFactory(activity).setEnableDecoderFallback(true)).setLoadControl(load)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(activity, http))).build();
             player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguages("es", "spa").build());
             player.addListener(new Player.Listener() {

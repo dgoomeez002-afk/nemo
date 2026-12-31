@@ -1,5 +1,7 @@
 // En Android y en el programa de PC las peticiones salen por el puente nativo (sin límites CORS). En la web, por fetch.
 export const native = globalThis.NemoNative || null;
+// La misma app de Android sirve para la tele y para el móvil: en el móvil, interfaz táctil con el reproductor de Android.
+export const onTv = !!native?.load && !native.phone?.();
 const pending = new Map(); let seq = 0;
 globalThis.__http = (id, status, body) => { const p = pending.get(id); pending.delete(id); p?.(status, body); };
 

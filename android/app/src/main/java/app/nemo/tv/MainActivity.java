@@ -2,15 +2,28 @@ package app.nemo.tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -38,10 +51,17 @@ public class MainActivity extends Activity {
     private WebView web;
     private SetupServer setup;
     private Updater updater;
+    private Casting casting;
+    private SetupServer receiver;
+    private boolean phone, watching;
+    private ValueCallback<Uri[]> picking;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        phone = isPhone();
+        // En la tele, a pantalla completa siempre; en el móvil, con la barra de estado salvo al ver un vídeo.
+        if (phone) { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); getWindow().setStatusBarColor(BACK); getWindow().setNavigationBarColor(BACK); }
         web = new WebView(this);
         web.setBackgroundColor(BACK);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
@@ -70,6 +90,17 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
+                if (picking != null) picking.onReceiveValue(null);
+                picking = done;
+                try { startActivityForResult(p.createIntent(), 7); return true; } catch (ActivityNotFoundException e) { picking = null; return false; }
+            }
+        });
+        casting = new Casting(this, new Casting.Listener() {
+            @Override public void list(String json) { js("window.__castList && __castList(" + json + ")"); }
+            @Override public void state(String json) { js("window.__castState && __castState(" + json + ")"); }
+        });
         updater = new Updater(this, (percent, error) -> js("__update(" + percent + "," + (error == null ? "null" : JSONObject.quote(error)) + ")"));
         web.addJavascriptInterface(new Bridge(), "NemoNative");
         FrameLayout root = new FrameLayout(this);
@@ -80,6 +111,39 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html");
         web.requestFocus();
     }
+
+    /** Un móvil o una tableta: pantalla táctil y batería, y sin interfaz de tele. Muchos aparatos para la tele dicen tener pantalla táctil, pero ninguno lleva batería. */
+    private boolean isPhone() {
+        PackageManager p = getPackageManager();
+        UiModeManager u = (UiModeManager) getSystemService(UI_MODE_SERVICE);
+        if (p.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || (u != null && u.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) || !p.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) return false;
+        Intent b = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        return b == null || b.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == 7 && picking != null) { picking.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); picking = null; }
+    }
+
+    /** En el móvil, el vídeo se ve apaisado y sin barras; al salir, todo vuelve a su sitio. */
+    private void screen(boolean on) {
+        if (!phone || watching == on) return;
+        watching = on;
+        setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        bars();
+    }
+    @SuppressWarnings("deprecation") private void bars() {
+        getWindow().getDecorView().setSystemUiVisibility(watching ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has && watching) bars(); }
+
+    // La tele solo recibe vídeos de la red mientras Nemo está en pantalla.
+    private synchronized void openReceiver() {
+        if (phone || receiver != null) return;
+        try { receiver = new SetupServer(new byte[0], NemoTv.PATH, (id, json) -> js("window.__castIn && __castIn(" + id + "," + JSONObject.quote(json) + ")")); casting.announce(receiver.port()); } catch (Exception ignored) { }
+    }
+    private synchronized void closeReceiver() { if (receiver != null) receiver.stop(); receiver = null; casting.silence(); }
 
     private void js(String code) {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
@@ -98,12 +162,17 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("!!(window.__back && __back())", handled -> { if (!"true".equals(handled)) finish(); });
     }
 
-    @Override protected void onStop() { super.onStop(); video.pause(); }
+    @Override protected void onStart() { super.onStart(); web.onResume(); openReceiver(); }
+    // En segundo plano no gasta: se para el vídeo y la interfaz, salvo que el móvil esté haciendo de mando.
+    @Override protected void onStop() { super.onStop(); video.pause(); closeReceiver(); casting.stopFinding(); if (!casting.active()) web.onPause(); }
+    @Override public void onTrimMemory(int level) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) js("window.__lean && __lean()"); }
 
     private synchronized void closeSetup() { if (setup != null) setup.stop(); setup = null; }
 
     @Override protected void onDestroy() {
         closeSetup();
+        closeReceiver();
+        casting.close();
         updater.close();
         video.release();
         frames.shutdownNow();
@@ -114,6 +183,26 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface public boolean phone() { return phone; }
+        @JavascriptInterface public void screen(boolean on) { runOnUiThread(() -> MainActivity.this.screen(on)); }
+        /** Lo copiado. Solo se lee cuando se pulsa «Pegar». */
+        @JavascriptInterface public String clip() {
+            java.util.concurrent.FutureTask<String> t = new java.util.concurrent.FutureTask<>(() -> {
+                ClipData d = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+                return d == null || d.getItemCount() == 0 ? "" : String.valueOf(d.getItemAt(0).coerceToText(MainActivity.this));
+            });
+            runOnUiThread(t);
+            try { return t.get(3, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public void castFind() { pool.execute(casting::find); }
+        @JavascriptInterface public void castStop() { pool.execute(casting::stopFinding); }
+        @JavascriptInterface public void castPlay(String id, String json) { casting.play(id, json); }
+        @JavascriptInterface public void castCmd(String name, double a, double b) { casting.command(name, a, b); }
+        @JavascriptInterface public void castReply(int id, String json) { synchronized (MainActivity.this) { if (receiver != null) receiver.reply(id, json); } }
+        /** Abre el vídeo en otra app, como VLC. Devuelve true si no hay ninguna. */
+        @JavascriptInterface public boolean open(String url, String title) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*").putExtra("title", title)); return false; } catch (ActivityNotFoundException e) { return true; }
+        }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void update(String tag) { pool.execute(() -> updater.run(tag)); }
         /** Abre la página para el móvil y devuelve su dirección, o "" si no hay red local. */

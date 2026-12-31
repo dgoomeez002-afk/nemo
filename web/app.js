@@ -1,5 +1,5 @@
 import { h, toast, webUrl, size, qr, icon } from './lib/dom.js';
-import { native, http } from './lib/http.js';
+import { native, onTv, NetError, http } from './lib/http.js';
 import { encode, decode, tele } from './lib/backup.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
@@ -15,14 +15,14 @@ import * as update from './lib/update.js';
 import { fit } from './lib/probe.js';
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
-const view = document.getElementById('view'), enc = encodeURIComponent, tv = !!native?.load;
+const view = document.getElementById('view'), enc = encodeURIComponent, tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
 const go = hash => { location.hash = hash; };
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const plain = ({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb });
 const tabs = [['#/buscar', 'Buscar', 'narrow', 'search'], ['#/', 'Inicio'], ['#/series', 'Series', 'wide'], ['#/peliculas', 'Películas', 'wide'], ['#/lista', 'Favoritos'], ['#/alldebrid', 'AllDebrid'], ['#/ajustes', 'Ajustes', 'narrow', 'gear']];
 let turn = 0, unique = 0; // descarta respuestas de una pantalla que ya se ha cerrado
 
-const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', class: cls, onerror: e => e.target.remove() }) : null;
+const image = (src, cls) => webUrl(src) ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async', class: cls, onerror: e => e.target.remove() }) : null;
 const note = (title, text, ...actions) => h('div', { class: 'note' }, h('h2', {}, title), h('p', {}, text), actions.length ? h('div', { class: 'actions' }, actions) : null);
 const busy = text => h('p', { class: 'busy' }, text);
 const link = (href, text, cls) => h('a', { href, class: 'btn ' + (cls || '') }, text);
@@ -615,9 +615,9 @@ function openLink(v) {
 }
 function openBox() {
   const pickFile = h('input', { type: 'file', accept: VIDEO, hidden: true, onchange: e => { openFile(e.target.files[0]); e.target.value = ''; } }), url = h('input', { type: 'text', inputmode: 'url', autocomplete: 'off', placeholder: 'https://…', 'aria-label': 'Enlace directo del vídeo' });
-  return [h('section', {}, h('h2', {}, 'Un vídeo de este aparato'), h('p', {}, 'Se reproduce aquí mismo, sin subirlo a ningún sitio.' + (matchMedia('(pointer:coarse)').matches ? '' : ' También puedes arrastrarlo a la ventana desde cualquier pantalla.')), pickFile, h('button', { class: 'main', onclick: () => pickFile.click() }, icon('film'), 'Elegir vídeo')),
+  return [hand ? null : h('section', {}, h('h2', {}, 'Un vídeo de este aparato'), h('p', {}, 'Se reproduce aquí mismo, sin subirlo a ningún sitio.' + (matchMedia('(pointer:coarse)').matches ? '' : ' También puedes arrastrarlo a la ventana desde cualquier pantalla.')), pickFile, h('button', { class: 'main', onclick: () => pickFile.click() }, icon('film'), 'Elegir vídeo')),
     h('section', {}, h('h2', {}, 'Un enlace directo'), h('form', { class: 'line', onsubmit: e => { e.preventDefault(); try { openLink(url.value); } catch (x) { toast(x.message); } } }, url, h('button', { class: 'main' }, 'Ver'))),
-    h('section', {}, h('h2', {}, 'Qué se puede ver'), h('p', {}, native ? 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. Los enlaces admiten además cualquier otro formato.' : 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. La imagen en HEVC (H.265) depende del navegador y del equipo. Con un enlace, el servidor tiene que dejar que una web lea el archivo; si no lo permite, solo funciona lo que el navegador entienda por sí mismo.'))];
+    h('section', {}, h('h2', {}, 'Qué se puede ver'), h('p', {}, hand ? 'Cualquier formato que admita este móvil.' : native ? 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. Los enlaces admiten además cualquier otro formato.' : 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. La imagen en HEVC (H.265) depende del navegador y del equipo. Con un enlace, el servidor tiene que dejar que una web lea el archivo; si no lo permite, solo funciona lo que el navegador entienda por sí mismo.'))];
 }
 if (!tv) {
   let over = 0; const has = e => [...e.dataTransfer?.types || []].includes('Files') && canOpen(), show = on => document.body.classList.toggle('dropping', on);
@@ -647,12 +647,15 @@ async function debrid(mine) {
   draw('');
 }
 
+// El código de AllDebrid pendiente se guarda: si Android cierra Nemo mientras se confirma en el navegador, se termina de conectar al volver.
+const pending = { get() { try { const p = JSON.parse(localStorage.getItem('nemo.pin')); return p?.until > Date.now() ? { ...p, expires_in: (p.until - Date.now()) / 1000 } : null; } catch { return null; } }, set(p) { try { p ? localStorage.setItem('nemo.pin', JSON.stringify(p)) : localStorage.removeItem('nemo.pin'); } catch { /* da igual */ } } };
+async function finishPin() { const p = pending.get(); if (!p) return pending.set(null); if (store.secret('alldebrid') || store.kid()) return; try { const c = await ad.pinCheck(p); if (c.activated && c.apikey && !store.secret('alldebrid')) { pending.set(null); await store.setSecret('alldebrid', c.apikey); toast('AllDebrid conectado.'); if (here) route(); } } catch { /* ya se pedirá otro */ } }
 async function waitPin(p, mine) {
   const end = Date.now() + p.expires_in * 1000;
   while (mine === turn && Date.now() < end) {
-    await new Promise(r => setTimeout(r, 5000)); if (mine !== turn) return false;
-    const c = await ad.pinCheck(p);
-    if (c.activated && c.apikey) { await store.setSecret('alldebrid', c.apikey); return true; }
+    await new Promise(r => { const go = () => { clearTimeout(t); document.removeEventListener('visibilitychange', back); r(); }, back = () => { if (!document.hidden) go(); }, t = setTimeout(go, 5000); document.addEventListener('visibilitychange', back); }); if (mine !== turn) return false;
+    let c; try { c = await ad.pinCheck(p); } catch (e) { if (e instanceof NetError || !native) continue; throw e; } // sin red un momento, o con la app en segundo plano
+    if (c.activated && c.apikey) { pending.set(null); await store.setSecret('alldebrid', c.apikey); return true; }
   }
   return false;
 }
@@ -691,6 +694,26 @@ function pair(mine, changed) {
   };
   return url;
 }
+
+// La tele recibe un vídeo de otro Nemo de la red. Se reproduce con su propio motor, y contesta con su estado al que lo ha enviado.
+if (tv && native.castReply) globalThis.__castIn = (id, text) => {
+  let out = {}; const box = () => document.querySelector('.player');
+  try {
+    const q = JSON.parse(text);
+    if (q.action === 'play') {
+      if (store.kid()) out = { refused: 'La tele está en un perfil infantil.' }; else if (choosing || !here) out = { refused: 'Elige antes un perfil en la tele.' };
+      else { const m = q.media || {}; if (!webUrl(m.url)) out = { refused: 'El enlace no es válido.' }; else {
+        closeMenu(false); closePlayer(); if (m.key && m.pos > 5) store.saveProgress(m.key, plainInfo(m.info), m.pos, Math.max(m.pos * 2, 600));
+        play({ url: m.url, headers: m.headers, title: String(m.title || 'Vídeo'), heading: m.heading, episode: m.episode, logo: m.logo, overview: m.overview, quality: m.quality, vid: m.vid, series: !!m.series, subtitles: Array.isArray(m.subtitles) ? m.subtitles : [], key: m.key || '', info: plainInfo(m.info) }); sent = Date.now(); seen = { pos: 0, dur: 0 }; toast('Vídeo enviado desde otro dispositivo.');
+      } }
+    } else if (q.action === 'cmd') box()?.remote.cmd(q.name, +q.a || 0, +q.b || 0);
+    const s = box()?.remote.state(); if (!out.refused) out = s ? { pos: s.pos, dur: s.dur, playing: s.playing, buffering: s.buffering, w: s.w, h: s.h, hdr: s.hdr, audio: (s.audio || []).map(slim), text: (s.text || []).map(slim) } : Date.now() - sent < 3000 ? { buffering: true, pos: 0, dur: 0 } : seen.dur && seen.pos > seen.dur - 8 ? { ...seen, ended: true } : { stopped: true, pos: seen.pos, dur: seen.dur };
+    if (s) seen = { pos: s.pos, dur: s.dur };
+  } catch (e) { out = { refused: e.message }; }
+  native.castReply(id, JSON.stringify(out));
+};
+let sent = 0, seen = { pos: 0, dur: 0 }; const slim = ({ g, t, lang, label, mime, ch, forced, on }) => ({ g, t, lang, label, mime, ch, forced, on }), plainInfo = i => i && typeof i === 'object' ? { ...plain(i), sub: String(i.sub || ''), hash: /^#\/t\//.test(i.hash || '') ? i.hash : '' } : {};
+globalThis.__lean = () => { tmdb.forget(); kept.clear(); }; // Android avisa de que falta memoria
 
 // Tras cambiar los perfiles se empieza de cero, con la pregunta de quién está viendo.
 function restart() { try { sessionStorage.removeItem('nemo.now'); } catch { /* da igual */ } history.replaceState(null, '', '#/'); location.reload(); }
@@ -766,25 +789,31 @@ function settings(mine, part) {
   async function pin() {
     adBox.replaceChildren(busy('Pidiendo un código…'));
     try {
-      const p = await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site;
-      adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
+      const p = pending.get() || await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site; pending.set({ pin: p.pin, check: p.check, base_url: p.base_url, user_url: p.user_url, until: Date.now() + p.expires_in * 1000 });
+      // En un móvil la propia web de AllDebrid se abre con el código ya puesto: basta con confirmar y volver.
+      if (!tv && matchMedia('(pointer:coarse)').matches) adBox.replaceChildren(h('p', {}, 'Pulsa el botón, confirma en la web de AllDebrid y vuelve aquí. Se conecta solo.'), h('a', { class: 'btn main', href: full, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar'), h('p', { class: 'fine' }, 'Si te pide un código: ', h('strong', { class: 'code' }, p.pin)), busy('Esperando tu confirmación…'));
+      else adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
         h('div', { class: 'pair' }, tv ? qr(full) : null, h('p', { class: 'pin' }, p.pin)), busy('Esperando tu confirmación…'));
       if (tv) adBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
       if (await waitPin(p, mine)) { toast('AllDebrid conectado.'); return again(); }
-      if (mine === turn) { toast('El código ha caducado. Pide otro.'); adForm(); }
-    } catch (e) { if (mine === turn) { toast(e.message); adForm(); } }
+      if (mine === turn) { pending.set(null); toast('El código ha caducado. Pide otro.'); adForm(); }
+    } catch (e) { pending.set(null); if (mine === turn) { toast(e.message); adForm(); } }
   }
   adForm();
   const form = (label, hint, attrs, text, save) => {
     const input = h('input', { 'aria-label': label, placeholder: hint, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
     return h('form', { class: 'line', onsubmit: async e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; try { toast(await save(v)); again(); } catch (x) { toast(x.message); } } }, input, h('button', { class: 'main' }, text));
   };
+  const saveTmdb = async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; };
+  // Pegar con un toque: lee lo copiado solo al pulsar el botón, y lo guarda si TMDB lo acepta.
+  const pasteTmdb = async () => { try { const v = (native?.clip ? native.clip() : await navigator.clipboard.readText()).trim(); if (!v) throw new Error('No hay nada copiado.'); if (!/^[\w.-]{20,}$/.test(v)) throw new Error('Lo copiado no parece una clave de TMDB.'); toast(await saveTmdb(v)); again(); } catch (e) { toast(e.name === 'NotAllowedError' ? 'El navegador no deja pegar. Mantén pulsado el cuadro y elige Pegar.' : e.message); } };
   const tm = () => store.secret('tmdb')
     ? [h('p', {}, 'Conectado.'), h('button', { onclick: async () => { await store.setSecret('tmdb', ''); again(); } }, 'Quitar clave')]
     : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: entra con tu cuenta de TMDB, cópiala y pégala aquí.'),
       tv ? h('div', { class: 'mini' }, qr(TMDB_KEY), h('p', {}, 'Escanéalo para abrir tu clave en el móvil: themoviedb.org/settings/api'))
         : h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'),
-      form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', async v => { await tmdb.api('/configuration', {}, v); await store.setSecret('tmdb', v); return 'TMDB conectado.'; })];
+      !tv && (native?.clip || navigator.clipboard?.readText) ? h('button', { class: 'main', onclick: pasteTmdb }, icon('paste'), 'Pegar la clave copiada') : null,
+      form('Clave de TMDB', 'Clave de TMDB', { type: 'password' }, 'Guardar', saveTmdb)].filter(Boolean);
   const addonList = h('div', { class: 'addons' });
   const drawAddons = () => addonList.replaceChildren(...ext.addons().map(a => h('div', { class: 'addon' }, h('div', {}, h('strong', {}, a.manifest.name), h('small', {}, [new URL(a.url).host, a.manifest.version].filter(Boolean).join(' · '))),
     h('button', { 'aria-label': 'Quitar ' + a.manifest.name, onclick: async () => { await ext.remove(a.url); drawAddons(); } }, 'Quitar'))));
@@ -962,12 +991,12 @@ function route() {
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+globalThis.__back = () => { const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 // En el PC lo hace la ventana; en el móvil, la escala de la página. En un navegador de escritorio ya está Ctrl +.
-const sizable = tv || !!native?.zoom || (!native && matchMedia('(pointer:coarse)').matches);
+const sizable = tv || !!native?.zoom || (!native?.media && matchMedia('(pointer:coarse)').matches);
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
 function scale() {
   const w = store.pref('width', 1440), z = ((tv ? real : 1440) / w).toFixed(4);
@@ -975,7 +1004,7 @@ function scale() {
   if (!tv) { document.querySelector('meta[name=viewport]').content = w === 1440 ? 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover' : `initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no,viewport-fit=cover`; return; }
   document.querySelector('meta[name=viewport]').content = `width=${w},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no`;
 }
-if (tv) document.documentElement.classList.add('tv');
+if (tv) document.documentElement.classList.add('tv', 'clear'); else if (hand) document.documentElement.classList.add('clear'); // clear: el vídeo de Android va detrás de la página
 if (tv || (sizable && store.pref('width', 1440) !== 1440)) scale();
 // Safari ignora user-scalable=no: el pellizco se para aquí. El tamaño se elige en Ajustes.
 for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
@@ -989,6 +1018,6 @@ store.openVault().then(() => {
   let now = null; try { now = JSON.parse(sessionStorage.getItem('nemo.now')); } catch { /* da igual */ }
   if (store.profiles().length < 2) enterAs(store.profiles()[0].id); else if (store.profiles().some(p => p.id === now)) enterAs(now); else who(false);
   window.__nemoReady = true;
-  update.start();
+  update.start(); finishPin();
 });
 if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

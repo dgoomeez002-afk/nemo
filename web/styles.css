@@ -83,7 +83,7 @@ html{background:linear-gradient(var(--glow),var(--bg) 70vh) no-repeat var(--bg)}
 .pair{display:flex;flex-wrap:wrap;gap:36px;align-items:center}.pair>.stack{flex:1 1 340px;max-width:620px}.qr{width:min(360px,70vw);height:auto;border-radius:14px}.state{margin:0;padding-left:20px;color:var(--soft)}
 /* ---------- reproductor ---------- */
 .player{position:fixed;inset:0;z-index:10;background:#000;color:#fff;overflow:hidden;outline:none!important;--px:clamp(18px,5vw,96px);user-select:none;-webkit-user-select:none}.player.over{background:none}
-.playing.tv,.playing.tv body{background:none}.playing.tv #bar,.playing.tv #view,.playing.tv #stage,.playing.tv #spot{visibility:hidden}
+.playing.clear,.playing.clear body{background:none}.playing.clear #bar,.playing.clear #view,.playing.clear #stage,.playing.clear #spot{visibility:hidden}
 .player video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.player:not(.show):not(.menuing){cursor:none}
 .pshade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(#000c,#0000 26%,#0000 45%,#000d 88%);opacity:0;transition:opacity .25s}.show .pshade{opacity:1}.paused .pshade{background:linear-gradient(#000c,#0006 30%,#0008 50%,#000e 88%)}
 .ptop,.pfoot{position:absolute;left:0;right:0;opacity:0;pointer-events:none;transition:opacity .25s}.show .ptop,.show .pfoot{opacity:1;pointer-events:auto}.player.menuing .ptop,.player.menuing .pfoot{opacity:0;pointer-events:none}
@@ -173,3 +173,8 @@ html{touch-action:pan-x pan-y}@media(max-width:900px){.parts{flex-wrap:wrap;over
 .tmenu>div{max-height:calc(100vh - 24px);grid-template-rows:auto minmax(0,1fr)}.acts{overflow-y:auto;margin:-5px;padding:5px}
 .dropping::after{content:"Suelta el vídeo para verlo";position:fixed;inset:14px;z-index:30;display:grid;place-items:center;border:3px dashed var(--brass);border-radius:26px;background:rgba(var(--deep),.88);color:var(--ink);font-size:1.6rem;font-weight:700;pointer-events:none}
 @media(max-width:1099px){.roomy{display:none!important}}
+/* Ver en otra pantalla */
+.castpop .acts span{display:grid;gap:2px}.castpop .acts small{color:var(--soft)}.player.faraway{background:#05090b}.away{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;text-align:center;padding:90px 20px 150px}.away[hidden]{display:none}.away .ic{width:54px;height:54px;color:var(--brass)}.away p{color:#ffffffb3}.away strong{font-size:1.35rem}.away button{margin-top:14px;border-radius:99px}
+.castbar{position:fixed;z-index:9;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;padding:8px;border-radius:18px;background:var(--raise);border:1px solid var(--line);box-shadow:0 10px 34px #0009}.castname{flex:1;min-width:0;justify-content:flex-start;gap:12px;border:0;background:none;text-align:left;padding:4px 8px}.castname .ic{color:var(--brass);width:24px;height:24px}.castname span{min-width:0;display:grid}.castname strong,.castname small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.castname small{color:var(--soft)}.castbar .round{flex:none}@media(min-width:901px){.castbar{left:auto;width:420px;bottom:24px}}
+.code{font-size:1.2em;letter-spacing:.08em;color:var(--ink);-webkit-user-select:text;user-select:text}
+@media(max-width:600px){.player .pout{width:46px;min-height:46px;padding:0;font-size:0;gap:0;justify-content:center;border-color:transparent;background:none}.player .pout .ic{width:24px;height:24px}.ptop{gap:8px}.player{--px:14px}}

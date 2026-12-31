@@ -62,5 +62,15 @@ await wait(2500); await js("NemoNative.player('seek',137,0);0"); await until('el
 await again2(); await js("NemoNative.player('seek',137,0);0"); await until('el aviso', () => card(true)); await key('KEYCODE_DPAD_UP'); s = await until('arriba pasa al 3', inEp(3)); ok('▲ pasa al siguiente', true); await again2();
 await js("NemoNative.player('seek',176,0);0"); s = await until('el episodio 3', inEp(3)); ok('al acabar pasa solo al 3', s.pos < 30); await wait(2500); s = await state(); ok('sigue con el mismo audio', s.audio.find(a => a.on)?.lang.startsWith('en')); shot('9-solo');
 await js("NemoNative.player('seek',176,0);0"); ok('el último cierra', await until('que cierre', () => js("!document.querySelector('.player')")));
+// Recibe un vídeo de otro Nemo: la tele se busca a sí misma en la red y se lo manda por el mismo camino que un móvil.
+await wait(3500); await js("window.L=[];window.CS=[];window.__castList=l=>{L=l};window.__castState=s=>CS.push(s);NemoNative.castFind();0");
+const me = await until('verse en la red', () => js("L.find(d=>d.kind==='Nemo')"), 30000).catch(e => { console.log(e.message); return null; }); ok('se anuncia en la red: ' + me?.name, me);
+if (me) {
+  await js(`NemoNative.castStop();NemoNative.castPlay(${JSON.stringify(me.id)},JSON.stringify({url:'http://10.0.2.2:8000/v.mkv',pos:30,title:'Desde el móvil',heading:'Desde el móvil',key:'x',info:{title:'Desde el móvil',sub:'Película'},subtitles:[]}));0`);
+  s = await until('que reproduzca lo enviado', () => js("(s=>s?.error?(()=>{throw new Error(s.error)})():s?.playing&&s.pos>31&&s)(CS.at(-1))")); ok('reproduce lo enviado desde donde iba (' + s.pos.toFixed(0) + ' s, ' + s.audio.length + ' audios)', s.pos < 60 && s.audio.length === 2); shot('9-enviado');
+  await js("NemoNative.castCmd('pause',0,0);0"); ok('se pausa desde fuera', await until('la pausa', () => js("(s=>s&&!s.playing&&!s.buffering)(CS.at(-1))")));
+  await js("NemoNative.castCmd('seek',90,0);0"); ok('salta desde fuera', await until('el salto', () => js("(s=>s&&Math.abs(s.pos-90)<4)(CS.at(-1))")));
+  await js("NemoNative.castCmd('stop',0,0);0"); ok('se para desde fuera', await until('que cierre', () => js("!document.querySelector('.player')")));
+}
 ok('sin errores de la interfaz ' + errors.join(' | '), !errors.length);
 process.exit();
