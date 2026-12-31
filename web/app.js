@@ -831,7 +831,7 @@ async function torrentPage(mine) {
   const load = async source => {
     if (!source) return;
     if (!torrent.supported()) { status.textContent = 'Este navegador no dispone de WebRTC.'; return; }
-    filesBox.replaceChildren(); stop.hidden = true; status.textContent = 'Conectando con el torrent y leyendo sus metadatos…';
+    filesBox.replaceChildren(); stop.hidden = false; status.textContent = 'Conectando con el torrent y leyendo sus metadatos…';
     try {
       const result = await torrent.addTorrent(source, s => {
         if (mine !== turn) return;
