@@ -1,1 +1,1 @@
-- Fuentes: ahora aparecen todas las que dan tus addons. Las que Nemo no puede abrir van al final, atenuadas y con el motivo.
+- Fuentes: todas las que dan tus addons salen ahora con el mismo aspecto y se pueden pulsar.
