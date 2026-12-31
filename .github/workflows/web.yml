@@ -1,16 +1,27 @@
 name: Web para iPhone
 on:
-  push: { branches: [main], paths: ['web/**', '.github/workflows/web.yml'] }
+  push: { branches: [main], paths: ['web/**', 'tests/**', '.github/workflows/web.yml'] }
+  pull_request: { branches: [main], paths: ['web/**', 'tests/**', '.github/workflows/web.yml'] }
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
 jobs:
-  web:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Comprobar sintaxis
+        run: for f in web/app.js web/lib/*.js; do node --check --input-type=module < "$f" || { echo "::error file=$f::Hay un error de escritura en $f"; exit 1; }; done
+      - name: Pruebas unitarias
+        run: node --test tests/unit.test.mjs
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Comprobar que el código no tiene errores de escritura
-        run: for f in web/app.js web/lib/*.js; do node --check --input-type=module < "$f" || { echo "::error file=$f::Hay un error de escritura en $f"; exit 1; }; done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }
