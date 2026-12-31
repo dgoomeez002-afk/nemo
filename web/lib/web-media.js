@@ -8,6 +8,7 @@ const files = new Map(), torrentFiles = new Map(), live = new Map(); let open1 =
 // Un archivo del ordenador se trata como un enlace más.
 export function fileUrl(file) { for (const u of files.keys()) { URL.revokeObjectURL(u); files.delete(u); } const u = URL.createObjectURL(file); files.set(u, file); return u; }
 export const isFile = url => files.has(url) || torrentFiles.has(url);
+export const isTorrent = url => torrentFiles.has(url);
 // URL local opaca para reutilizar la ruta normal del reproductor; los bytes vienen del swarm.
 export function torrentUrl(file) {
   const url = URL.createObjectURL(new Blob([], { type: file.type || 'application/octet-stream' }));
