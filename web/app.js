@@ -1173,7 +1173,6 @@ function settings(mine, part) {
   const state = h('ul', { class: 'state' }), drawState = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
-  const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   // El botón de boton.js. En la tele abre su apartado «Desde el móvil», y la página que sale ahí lleva el mismo botón.
   // De momento solo en la web y en la APK: para ponerlo también en el programa de PC y Mac, quita «native?.desk ||».
   const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), TEXTO_BOTON) : null) : !OURS ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, target: '_blank', rel: 'noopener noreferrer' }, icon('phone'), TEXTO_BOTON) : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), TEXTO_BOTON) : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
@@ -1235,7 +1234,7 @@ function settings(mine, part) {
       choose('bg.home', 'Fondo de Inicio', 'Cómo se mezcla la portada con el resto de la pantalla.', FONDOS, 'normal'), choose('bg.page', 'Fondo de las fichas', 'Cómo se ve la imagen detrás de cada título.', FONDOS, 'normal'),
       !wide ? choose('bar.style', 'Estilo del menú', 'La barra de abajo, con nombres o solo con iconos.', [['abierta', 'Con nombres'], ['compacta', 'Solo iconos']], 'abierta') : null,
       wide ? [choose('bar.pos', 'Menú', 'Arriba o en un lateral, solo en pantallas anchas.', [['arriba', 'Arriba'], ['lado', 'En el lateral']], 'arriba'), choose('bar.style', 'Estilo del menú', 'Con nombres, solo con iconos o que se encoja solo.', [['abierta', 'Siempre con nombres'], ['compacta', 'Solo iconos'], ['adaptable', 'Adaptable', 'Se encoge al bajar; en el lateral, se abre al acercar el ratón']], 'abierta')] : null,
-      kid ? null : sw('tab.alldebrid', 'AllDebrid en el menú', 'Si lo quitas, tus archivos siguen en Ajustes › Cuentas y claves.', true),
+      kid ? null : sw('tab.alldebrid', 'AllDebrid en el menú', 'Si lo quitas, tus archivos siguen en Ajustes › Claves y addons.', true),
       phoneWide ? [sw('hover.on', 'Vista previa al pasar el ratón', 'Una ficha más grande al dejar el ratón sobre una carátula.', false), choose('hover.wait', 'Espera de la vista previa', 'Cuánto hay que dejar el ratón encima.', [[.5, 'Medio segundo'], [1, '1 segundo'], [2, '2 segundos'], [3, '3 segundos']], 1),
         kid ? null : [sw('hover.trailer', 'Tráiler en la vista previa', 'Si hay uno disponible.', false), sw('hover.sound', 'Tráiler con sonido', 'Apagado, suena en silencio.', false), choose('hover.from', 'Dónde empieza el tráiler', 'Para saltarse los rótulos del principio.', [[0, 'Desde el principio'], [5, 'A los 5 segundos'], [10, 'A los 10 segundos'], [20, 'A los 20 segundos'], [30, 'A los 30 segundos']], 0)]] : null,
       tv ? null : lin('Icono de la app', native?.desk ? 'El de la ventana de Nemo.' : hand ? 'En el móvil Android se queda el original.' : 'El que se pone al añadir Nemo a la pantalla de inicio.', () => ICONSET.find(x => x[0] === store.shared('icon', ''))?.[1], b => drawer(b, 'Icono de la app', hand ? 'Android no deja cambiarlo sin perder el acceso directo: aquí solo cambia dentro de la app.' : native?.desk ? 'Cambia el de la ventana y la barra de tareas mientras está abierto.' : 'En el iPhone, elígelo y después vuelve a añadir Nemo a la pantalla de inicio.', h('div', { class: 'iconset' }, ICONSET.map(([id, n]) => h('button', { 'aria-pressed': String(store.shared('icon', '') === id), onclick: e => { store.setShared('icon', id); appIcon(); b.paint(); [...e.currentTarget.parentElement.children].forEach(x => x.setAttribute('aria-pressed', String(x === e.currentTarget))); } }, h('img', { src: iconFile(id), alt: '' }), n))))))],
@@ -1249,12 +1248,13 @@ function settings(mine, part) {
     audio: ['Audio y subtítulos', () => lines(choose('lang.audio', 'Idioma del audio', 'El que se elige al empezar. En cada serie se recuerda lo último que pongas.', LANGS, ''), choose('lang.text', 'Subtítulos', 'Los que se ponen al empezar, si el vídeo o tus addons los tienen.', [['', 'Los del vídeo'], ['off', 'Desactivados'], ...LANGS.slice(1)], ''), choose('sub.size', 'Tamaño de los subtítulos', '', [[.75, 'Pequeño'], [1, 'Normal'], [1.3, 'Grande'], [1.65, 'Muy grande']], 1), sw('sub.back', 'Fondo en los subtítulos', 'Una caja oscura detrás del texto.', false))],
   };
   const panels = {
-    conectores: ['Cuentas y claves', () => { trDraw(); return [byPhone(), h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), h('section', {}, h('h2', {}, 'Trakt'), trBox), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar tus cuentas desde el móvil.')) : null,
+    conectores: ['Claves y addons', () => { trDraw(); return [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), h('section', {}, h('h2', {}, 'Trakt'), trBox),
+      h('section', { id: 'addons' }, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
+        h('div', { class: 'addrow' }, form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
+          byPhone()), addonList), // el botón de boton.js, junto a «Añadir»
+      h('section', {}, h('h2', {}, 'Cómo se ven las fuentes'), lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente.', true), choose('src.pos', 'Posición de las etiquetas', 'Calidad, idioma y tamaño.', [['arriba', 'Arriba'], ['abajo', 'Abajo']], 'arriba'), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre.', false, { after: v => v && ext.logos() }))),
+      remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para configurarlo todo desde el móvil.')) : null,
       h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]; }],
-    addons: ['Fuentes', () => [h('section', {}, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
-      h('div', { class: 'addrow' }, form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
-        byPhone()), mobile, addonList), // el botón de boton.js, junto a «Añadir»
-      h('section', {}, h('h2', {}, 'Cómo se ven las fuentes'), lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente.', true), choose('src.pos', 'Posición de las etiquetas', 'Calidad, idioma y tamaño.', [['arriba', 'Arriba'], ['abajo', 'Abajo']], 'arriba'), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre.', false, { after: v => v && ext.logos() })))]],
     ...names4,
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people, lines(sw('remember', 'Recordar el último perfil', 'Al abrir Nemo entra solo en él, si no tiene PIN.', false, { shared: true }))); }],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
@@ -1334,8 +1334,8 @@ function settings(mine, part) {
     draw(); if (tv) scrollTo(0, 0); (old ? people.querySelector('.faces button') : name).focus({ preventScroll: true });
   }
   if (kid) for (const k of Object.keys(panels)) if (!['apariencia', 'inicio', 'ficha', 'reproduccion', 'audio', 'sistema'].includes(k)) delete panels[k];
-  part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema' }[part] || part; if (!panels[part]) part = 'apariencia';
-  const SHORT = { conectores: 'Cuentas', apariencia: 'Aspecto', reproduccion: 'Vídeo', audio: 'Idioma', abrir: 'Abrir' }, PIC = { conectores: 'key', addons: 'cloud', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
+  const toAddons = part === 'addons'; part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema', addons: 'conectores' }[part] || part; if (!panels[part]) part = 'apariencia';
+  const SHORT = { conectores: 'Claves', apariencia: 'Aspecto', reproduccion: 'Vídeo', audio: 'Idioma', abrir: 'Abrir' }, PIC = { conectores: 'key', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
   const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, icon(PIC[id]), h('span', { class: 'lname' }, name), h('span', { class: 'sname', 'aria-hidden': 'true' }, SHORT[id] || name))));
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
@@ -1359,7 +1359,7 @@ function settings(mine, part) {
   // La explicación de un interruptor sale debajo al tocarlo.
   panel.addEventListener('click', e => { const b = e.target.closest('.lin.switch'); if (!b) return; panel.querySelectorAll('.told').forEach(x => x !== b && x.classList.remove('told')); b.classList.add('told'); });
   view.replaceChildren(h('div', { class: 'prefs' }, h('div', { class: 'pside' }, h('h1', {}, 'Ajustes'), menu), panel));
-  open(part);
+  open(part); if (toAddons) requestAnimationFrame(() => document.getElementById('addons')?.scrollIntoView({ block: 'center' }));
 }
 
 // ---------- navegación ----------
