@@ -29,7 +29,7 @@ function step(key) {
   if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
   const a = cur.getBoundingClientRect(); let best, score = Infinity;
   // Arriba y abajo no saltan de columna: ni en Ajustes, ni al editar un perfil, ni en la ficha.
-  const walls = dy ? [['.parts,.panel,.side,.duo>.stack', '.prefs,.duo'], ['.cols>*', '.cols']].map(([c, s]) => { const col = cur.closest(c); return [col, col?.closest(s)]; }).filter(([, s]) => s) : [];
+  const walls = dy ? [['.parts,.panel,.side,.duo>.stack', '.prefs,.duo'], ['.cols>*', '.cols'], ['.fleft,.fright', '.finder']].map(([c, s]) => { const col = cur.closest(c); return [col, col?.closest(s)]; }).filter(([, s]) => s) : [];
   for (const e of els) {
     if (e === cur || walls.some(([col, all]) => all.contains(e) && !col.contains(e))) continue;
     const b = e.getBoundingClientRect(); let main, cross;
@@ -46,7 +46,7 @@ function step(key) {
   }
   if (dy > 0 && cur.closest('#bar')) best = els.find(e => e.matches('.seek input')) || best; // en el buscador, primero el campo
   if (!best && dx) { // en la ficha, izquierda y derecha cambian de columna aunque no estén a la misma altura
-    const duo = cur.closest('.duo,.prefs'), mid = (a.top + a.bottom) / 2;
+    const duo = cur.closest('.duo,.prefs,.finder'), mid = (a.top + a.bottom) / 2;
     for (const e of duo ? els : []) {
       const b = e.getBoundingClientRect(); if (!duo.contains(e) || (dx > 0 ? b.left < a.right : b.right > a.left)) continue;
       const s = Math.abs((b.top + b.bottom) / 2 - mid) + Math.abs(b.left - a.left) * .01; if (s < score) { score = s; best = e; }
