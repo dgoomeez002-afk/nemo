@@ -2,13 +2,13 @@
 import WebTorrent from '../vendor/webtorrent.min.js';
 
 let client = null, active = null;
-const VIDEO = /\\.(mkv|mk3d|mp4|m4v|mov|webm|ts|m2ts)$/i;
+const VIDEO = /\.(mkv|mk3d|mp4|m4v|mov|webm|ts|m2ts)$/i;
 const getClient = () => client || (client = new WebTorrent());
 
 export function supported() {
   return typeof RTCPeerConnection === 'function' && typeof ReadableStream === 'function';
 }
-
+  if (typeof source === 'string' && !/^magnet:\?/i.test(source) && !/^https?:\/\//i.test(source)) {
 export function addTorrent(source, onUpdate = () => {}) {
   if (!supported()) throw new Error('Este navegador no dispone de WebRTC para leer torrents.');
   if (active) throw new Error('Ya hay un torrent cargado. Deténlo antes de abrir otro.');
