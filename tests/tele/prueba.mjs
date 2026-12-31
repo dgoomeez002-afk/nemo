@@ -45,7 +45,7 @@ await js("window.KE=[];for(const n of ['keydown','keyup','click'])addEventListen
 adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); shot('7-mantener');
 console.log('teclas', await js('JSON.stringify(KE)')); ok('mantener OK abre el menú: ' + await text('.pop'), await js("!!document.querySelector('.pop')"));
 await key('KEYCODE_BACK'); await wait(500); ok('Atrás cierra el menú', await js("!document.querySelector('.pop')&&!!document.querySelector('.resume')"));
-adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); await key('KEYCODE_DPAD_CENTER'); await wait(800);
+adb('shell', 'input', 'keyevent', '--longpress', 'KEYCODE_DPAD_CENTER'); await wait(1200); for (let i = 0; i < 9 && !(await js("document.activeElement.innerText"))?.includes('Quitar de Inicio'); i++) { await key('KEYCODE_DPAD_DOWN'); await wait(400); } await key('KEYCODE_DPAD_CENTER'); await wait(800);
 ok('quita de Inicio', await js("!document.querySelector('.resume')"));
 // Series: recuerda el audio y pasa solo al siguiente episodio.
 await js(`import('/lib/player.js').then(m=>{const ep=n=>({url:'http://10.0.2.2:8000/v.mkv?'+n,title:'Serie E'+n,heading:'Serie',episode:'T1 E'+n,series:true,key:'s:1:'+n,subtitles:[],info:{type:'series',id:'tmdb:77',title:'Serie',sub:'T1 E'+n},next:n<3?{auto:true,peek:async()=>({label:'T1 E'+(n+1)}),find:async()=>ep(n+1),open(){}}:null,onnext:x=>go(x)});const go=x=>{m.play(x);const f=window.__player;window.__player=s=>{window.S=s;f(s)}};window.S=null;localStorage['nemo.tracks']=JSON.stringify({'tmdb:77':{audio:{lang:'en',label:''},text:{lang:'es',label:''}}});window.go2=n=>go(ep(n));go(ep(1));return 1})`);
