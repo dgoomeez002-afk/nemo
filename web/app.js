@@ -497,8 +497,8 @@ function filterBox(mine, out, idea) {
   const pick = n => tmdb.pickSome(f.type, f.id, f.max, n, { era: eraOf(f.era), note: f.note });
   async function lucky(b) { if (!on) return surprise(b); b.disabled = true; try { let l = tidy(await pick(1 + Math.floor(Math.random() * 3))); if (!l.length) l = tidy(await pick(1)); const t = l[Math.floor(Math.random() * l.length)]; if (t) go(titleHash(t)); else toast('No hay nada con esos filtros.'); } catch (e) { toast(e.message); } b.disabled = false; }
   async function find() {
-    const me = ++ask, live = () => me === ask && mine === turn; box.start(); const grid = h('div', { class: 'grid' }), more = h('button', { onclick: () => add() }, 'Ver más'); out.replaceChildren(busy('Buscando…'));
-    async function add() { more.disabled = true; try { const l = await pick(page++); if (!live()) return; if (page === 2) out.replaceChildren(grid, h('div', {}, more)); grid.append(...tidy(l).map(t => card(t))); if (l.last || !l.length) more.remove(); if (!grid.children.length) out.replaceChildren(busy('No hay nada con esos filtros. Quita alguno.')); } catch (e) { if (live()) { page--; page === 1 ? out.replaceChildren(busy(e.message)) : toast(e.message); } } more.disabled = false; }
+    const me = ++ask, live = () => me === ask && mine === turn; box.start(); const grid = h('div', { class: twoUp() ? 'grid two' : 'grid' }), more = h('button', { onclick: () => add() }, 'Ver más'); out.replaceChildren(busy('Buscando…'));
+    async function add() { more.disabled = true; try { const l = await pick(page++); if (!live()) return; if (page === 2) out.replaceChildren(grid, h('div', {}, more)); grid.append(...tidy(l).map(t => card(t, twoUp()))); if (l.last || !l.length) more.remove(); if (!grid.children.length) out.replaceChildren(busy('No hay nada con esos filtros. Quita alguno.')); } catch (e) { if (live()) { page--; page === 1 ? out.replaceChildren(busy(e.message)) : toast(e.message); } } more.disabled = false; }
     await add();
   }
   box.stop = () => { ask++; if (on) { on = false; f = { ...zero }; paint(); } }; box.start = () => {}; paint(); return box;
@@ -555,11 +555,18 @@ async function genrePage(mine, type, id, name) {
 }
 
 // Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, y tendencias.
+// En el móvil, todo el buscador va igual que los resultados: dos carátulas verticales por fila, hacia abajo.
+const twoUp = () => !tv && innerWidth <= 900;
+function wall(name, load, mine) {
+  if (!twoUp()) return lazyShelf(name, load, mine);
+  const s = lazyShelf(name, load, mine, true), first = s.load, more = h('button', { class: 'morebtn', onclick: () => { s.classList.add('all'); more.remove(); } }, 'Ver más'); s.classList.add('found', 'brief');
+  s.load = async () => { await first(); if (s.isConnected && s.querySelectorAll('.card').length > 8) s.append(more); }; return s;
+}
 function ideas(mine, out) {
-  if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine)));
+  if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => wall(n, f, mine)));
   const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
-  out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine),
-    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine), lazyShelf('Series del momento', () => tmdb.trending('series'), mine)].filter(Boolean));
+  out.append(...[seen && shows('similar') && wall('Porque viste ' + seen.title, () => tmdb.similar(seen), mine), fav && shows('similar') && wall('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine),
+    wall('Películas del momento', () => tmdb.trending('movie'), mine), wall('Series del momento', () => tmdb.trending('series'), mine)].filter(Boolean));
 }
 
 // Resultados: carátulas hacia abajo que ocupan todo el ancho; en el móvil, dos por fila.
