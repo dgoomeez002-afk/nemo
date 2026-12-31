@@ -29,7 +29,7 @@ Las claves se guardan cifradas en cada dispositivo. No las subas nunca a este re
 
 ## Límites conocidos
 
-- En iPhone y PC, algunos MKV y el audio DTS o Dolby no se reproducen dentro de Nemo. El botón del reproductor los abre en VLC.
+- En iPhone, algunos MKV y el audio DTS o Dolby no se reproducen dentro de Nemo. El botón del reproductor los abre en VLC. En PC los reproduce el motor propio.
 - 4K, HDR y Dolby dependen del televisor o aparato.
 - Los perfiles no se sincronizan solos entre dispositivos: se copian desde Ajustes › Perfiles.
 
@@ -40,3 +40,7 @@ Nemo avisa cuando hay una versión nueva en Releases y se actualiza desde la pro
 ## Desarrollo
 
 `web/` es la interfaz común, `android/` la app de TV y `desktop/` el programa de PC. Pruebas: `node --test tests/unit.test.mjs`.
+
+## FFmpeg
+
+La versión de Windows lleva dentro [FFmpeg](https://ffmpeg.org), con licencia LGPL 2.1 o posterior, como programa aparte. El texto de la licencia y el origen de la compilación van en la carpeta `ffmpeg` del programa.

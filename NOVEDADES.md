@@ -1,1 +1,4 @@
-- En el PC, las filas y las categorías se mueven con el ratón: flechas a los lados al pasar por encima, o arrastrando.
+- PC: arreglados los vídeos que se veían sin sonido. Nemo lleva su propio motor y reproduce Dolby, Dolby Digital+, TrueHD y DTS sin VLC, con las pistas de audio y los subtítulos que vienen dentro del archivo.
+- PC: en la ficha, la información se queda fija a la izquierda y solo se mueve la lista de capítulos y fuentes.
+- Perfil infantil con administrador y límite de tiempo por días: entre semana, fin de semana o día a día.
+- Sin barras de desplazamiento, ni en los menús ni al ver un vídeo.
