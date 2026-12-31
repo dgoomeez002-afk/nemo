@@ -624,10 +624,12 @@ async function follow({ s, q, addon, t, vid, extra, show, page }) {
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
   if (!direct && !page && !native && s.infoHash && !store.kid()) {
+    const label = String(s.name || 'Preparar con AllDebrid').split(String.fromCharCode(10))[0];
+    const description = String(s.description || s.title || 'Torrent · AllDebrid').replaceAll(String.fromCharCode(10), ' · ');
     return h('button', { class: 'opt src', onclick: () => playAddonMagnet(s, t, vid, sub) }, [
       h('span', { class: 'res' }, q.res || 'Torrent'),
-      h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join(' · ') || (s.name || 'Preparar con AllDebrid').split('\\n')[0]),
-        h('span', { class: 'plot' }, (s.description || s.title || 'Torrent · AllDebrid').replace(/\\s*\\n\\s*/g, ' · ')),
+      h('span', { class: 'what' }, h('strong', {}, [...q.tags, size(q.bytes)].filter(Boolean).join(' · ') || label),
+        h('span', { class: 'plot' }, description),
         h('small', {}, addon + ' · preparar con AllDebrid'))
     ]);
   }
