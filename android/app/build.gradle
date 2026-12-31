@@ -13,6 +13,8 @@ android {
     buildFeatures { buildConfig true }
     // La interfaz es la misma carpeta web que usan el PC y el iPhone.
     sourceSets { main { assets.srcDirs = ['src/main/assets', '../../web'] } }
+    // El motor del navegador no hace falta en la tele, que usa el reproductor de Android.
+    androidResources { ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!motor-web' }
     signingConfigs {
         nemo {
             if (store) {

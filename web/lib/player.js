@@ -4,7 +4,7 @@ import { native, http, bytes, frame } from './http.js';
 import { cues, pick } from './subs.js';
 import { chapters } from './chapters.js';
 import { fromChapters, mix, online } from './skip.js';
-import { androidEngine, webEngine, language } from './engine.js';
+import { androidEngine, language } from './engine.js';
 import { deskEngine } from './desk.js';
 import { probe } from './probe.js';
 import * as store from './store.js';
@@ -20,7 +20,7 @@ const FITS = ['Original (con bandas negras)', 'Ampliada (recorta los bordes)', '
 // media: { url, title, heading, episode, logo, overview, key, info, quality, vid (tt…:temporada:episodio, para los saltos), series, subtitles, headers, streams, convert, onclose,
 // next: { peek() => { label }, find() => media o null, open(): su página, auto }, onnext(media), carry: { speed, sleep, sleepAt, fit }, timeup(seguir) }
 export function play(media) {
-  if (!webUrl(media.url)) return toast('El enlace no es válido.');
+  if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
   const past = store.progress(media.key), from = past && !past.done ? past.pos : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
   let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false;
@@ -45,12 +45,12 @@ export function play(media) {
   const about = div('pabout', h('small', {}, 'Estás viendo'), webUrl(media.logo) ? h('img', { class: 'logo', src: media.logo, alt: name, onerror: e => e.target.replaceWith(h('strong', {}, name)) }) : h('strong', {}, name),
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
-    tv || store.kid() ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), kidAt, nowAt);
+    tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), kidAt, nowAt);
   const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, time, chap, hint, left, ends, touch.menu, touch.full));
   const box = h('div', { class: 'overlay player' + (tv ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, div('pshade'), top, foot, skip, upBox, sheet, problem);
   document.body.append(box); document.documentElement.classList.add('playing');
-  const engine = tv ? androidEngine(state) : native?.media ? deskEngine(state, box) : webEngine(state, box);
+  const engine = tv ? androidEngine(state) : deskEngine(state, box);
 
   // ---------- estado ----------
   function state(n) {
@@ -171,7 +171,7 @@ export function play(media) {
     busy = false;
   }
   async function shoot(t) {
-    if (native?.frame) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
+    if (native?.frame && !media.file) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
     const until = (ev, ms, start) => new Promise((ok, ko) => { eye.addEventListener(ev, ok, { once: true }); eye.addEventListener('error', ko, { once: true }); setTimeout(ko, ms); start?.(); });
     if (!eye) { eye = h('video', { muted: true, playsinline: true, preload: 'auto' }); eye.muted = true; await until('loadeddata', 8000, () => { eye.src = url; }); }
     await until('seeked', 6000, () => { eye.currentTime = Math.min(t, s.dur - .5); });
@@ -220,7 +220,7 @@ export function play(media) {
       row('sleep', 'Temporizador', sleep ? 'Se pausa a las ' + hour(sleepAt) : 'Desactivado', false, () => { sleep = cycle(SLEEP, sleep); sleepAt = sleep ? Date.now() + sleep * 60000 : 0; panel(); }),
       row('fit', 'Formato de imagen', FITS[fit], false, () => { fit = (fit + 1) % 3; engine.fit(fit); panel(); }),
       media.series ? row('jump', 'Avanzar 1:25', 'Para una introducción sin marcar', false, () => { seek(now() + 85); shut(); }) : null,
-      tv || store.kid() ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
+      tv || store.kid() || media.file ? null : row('ext', iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', '', false, external),
       tv || native?.media || store.kid() ? null : row('probe', 'Probar compatibilidad', 'Si se podría ver aquí sin otro reproductor', false, check),
       !tv && !store.kid() && navigator.clipboard ? row('copy', 'Copiar enlace', '', false, copy) : null];
   }
@@ -306,8 +306,8 @@ export function play(media) {
     if (!problem.hidden) return;
     if (tv) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
-    problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'Suele pasar con archivos MKV o audio DTS y Dolby. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en VLC, que sí los admite.')),
-      h('div', { class: 'actions' }, store.kid() ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, native?.media || store.kid() ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
+    problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, media.file ? 'El archivo está dañado, o su imagen lleva un formato que no se puede leer aquí.' + (native?.media ? '' : ' Pruébalo en la app de Nemo para PC o Mac.') : native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'El navegador no entiende el formato, o el servidor no deja que una web lea el archivo. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en la app de Nemo para PC, Mac o tele, o en VLC.')),
+      h('div', { class: 'actions' }, store.kid() || media.file ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, native?.media || store.kid() || media.file ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() && !media.file ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
     problem.hidden = false; problem.querySelector('button').focus();
   }
   function close(moving) {
