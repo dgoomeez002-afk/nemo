@@ -76,15 +76,17 @@ export async function waitMagnet(id, onProgress = () => {}) {
   }
   throw new Error('La descarga sigue en curso. Puedes volver a intentarlo desde AllDebrid.');
 }
+export function flattenMagnetFiles(nodes) {
+  let fileIndex = 0;
+  const walk = (items, prefix = '') => (items || []).flatMap(node => {
+    const name = [prefix, node.n].filter(Boolean).join('/');
+    if (node.e) return walk(node.e, name);
+    return [{ index: fileIndex++, name, size: node.s || 0, link: node.l || '', video: VIDEO_FILE.test(node.n || '') }];
+  });
+  return walk(nodes).filter(file => file.video && file.link);
+}
 export async function magnetFiles(id) {
   const result = await call('/v4/magnet/files', [['id[]', String(id)]]);
   const magnet = (result.magnets || []).find(m => Number(m.id) === Number(id));
-  let fileIndex = 0;
-  const flattenFiles = (nodes, prefix = '') => (nodes || []).flatMap(node => {
-    const name = [prefix, node.n].filter(Boolean).join('/');
-    if (node.e) return flattenFiles(node.e, name);
-    const file = { index: fileIndex++, name, size: node.s || 0, link: node.l || '', video: VIDEO_FILE.test(node.n || '') };
-    return [file];
-  });
-  return flattenFiles(magnet?.files).filter(file => file.video && file.link);
+  return flattenMagnetFiles(magnet?.files);
 }
