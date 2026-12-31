@@ -1,2 +1,5 @@
-- Navegador: arreglados vídeos que salían sin sonido con enlaces http, con addons que redirigen y con servidores lentos.
-- Navegador: si un vídeo no se puede convertir, el panel de audio dice el motivo exacto. «Probar compatibilidad» usa ya el motor nuevo.
+- Móvil Android: Nemo se ve ahora a su tamaño, con la interfaz táctil. El vídeo gira solo a pantalla completa.
+- Botón «Ver en otra pantalla» en el móvil Android: manda el vídeo a una tele con Nemo abierto, a un Chromecast o a teles con DLNA, y el móvil queda de mando.
+- Conectar AllDebrid desde el móvil: se abre con el código puesto y se conecta solo al volver. La clave de TMDB se pega con un toque.
+- Arreglado: en teles y móviles con un Android System WebView antiguo, Nemo se quedaba en blanco.
+- Tele y móvil: la memoria del vídeo se ajusta a cada aparato y la app gasta menos en segundo plano.

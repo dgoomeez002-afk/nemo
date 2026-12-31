@@ -34,13 +34,17 @@ final class SetupServer {
     private static final int MAX_HEAD = 16384, MAX_BODY = 2 << 20;
     private final byte[] page;
     private final Handler handler;
-    private final String token = randomToken();
+    private final String token;
+    private final boolean cast; // recibe vídeos de otros Nemo de la red, en vez de servir la página del QR
     private final ServerSocket socket;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
     private final AtomicInteger ids = new AtomicInteger();
     private final Map<Integer, BlockingQueue<String>> waiting = new ConcurrentHashMap<>();
 
-    SetupServer(byte[] page, Handler handler) throws IOException {
+    SetupServer(byte[] page, Handler handler) throws IOException { this(page, null, handler); }
+    SetupServer(byte[] page, String fixed, Handler handler) throws IOException {
+        this.token = fixed == null ? randomToken() : fixed;
+        this.cast = fixed != null;
         this.page = page;
         this.handler = handler;
         socket = new ServerSocket(0);
@@ -54,6 +58,8 @@ final class SetupServer {
         String ip = localAddress();
         return ip == null ? null : "http://" + ip + ":" + socket.getLocalPort() + "/" + token;
     }
+
+    int port() { return socket.getLocalPort(); }
 
     void reply(int id, String json) {
         BlockingQueue<String> q = waiting.get(id);
@@ -81,8 +87,10 @@ final class SetupServer {
         String[] lines = head.split("\r\n"), first = lines[0].split(" ");
         if (first.length < 2) return;
         String path = first[1];
-        if (first[0].equals("GET") && path.equals("/" + token)) { send(out, 200, "text/html; charset=utf-8", page); return; }
+        if (!cast && first[0].equals("GET") && path.equals("/" + token)) { send(out, 200, "text/html; charset=utf-8", page); return; }
         if (!first[0].equals("POST") || !path.equals("/" + token + "/api")) { send(out, 404, "text/plain; charset=utf-8", "No existe".getBytes(UTF8)); return; }
+        // Una página web abierta en casa no puede poner esta cabecera, así que no puede mandar vídeos a la tele.
+        if (cast && !head.toLowerCase(Locale.ROOT).contains("\r\nx-nemo: 1")) { send(out, 403, "text/plain", new byte[0]); return; }
         int length = 0;
         for (String l : lines) if (l.toLowerCase(Locale.ROOT).startsWith("content-length:")) length = Integer.parseInt(l.substring(15).trim());
         if (length <= 0 || length > MAX_BODY) { send(out, 413, "text/plain", new byte[0]); return; }

@@ -1,5 +1,5 @@
 // Mando de TV y teclado: las flechas llevan el foco al elemento más cercano en esa dirección.
-import { native } from './http.js';
+import { native, onTv } from './http.js';
 const SEL = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input,select';
 const DIR = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const all = () => [...([...document.querySelectorAll('.overlay')].pop() || document).querySelectorAll(SEL)].filter(e => e.getClientRects().length);
@@ -61,9 +61,9 @@ function land(best) {
   best.scrollIntoView({ block: best.closest('#bar') ? 'nearest' : 'center', inline: 'center', behavior: glide() });
 }
 // En la tele un campo solo se edita al pulsar OK encima: pasar por él no abre el teclado.
-export const guard = root => { if (native?.keyboard) root.querySelectorAll('input:not([readonly]):not([type=range]):not([type=color])').forEach(i => { if (i !== document.activeElement) i.readOnly = true; }); };
+export const guard = root => { if (onTv) root.querySelectorAll('input:not([readonly]):not([type=range]):not([type=color])').forEach(i => { if (i !== document.activeElement) i.readOnly = true; }); };
 export function start() {
-  if (native?.keyboard) { new MutationObserver(() => guard(document)).observe(document.body, { childList: true, subtree: true }); guard(document); }
+  if (onTv) { new MutationObserver(() => guard(document)).observe(document.body, { childList: true, subtree: true }); guard(document); }
   document.addEventListener('keydown', e => {
     const el = document.activeElement, text = el?.matches('input:not([type=range]):not([type=color])');
     if (e.target.closest?.('video')) return;
@@ -73,9 +73,9 @@ export function start() {
       if (e.repeat && painting) return e.preventDefault();
       painting = true; requestAnimationFrame(() => { painting = false; });
       if (move(e.key)) e.preventDefault();
-    } else if (e.key === 'Enter' && text && native?.keyboard && el.readOnly) {
+    } else if (e.key === 'Enter' && text && onTv && el.readOnly) {
       e.preventDefault(); el.readOnly = false; el.blur(); el.focus(); native.keyboard();
     }
   });
-  document.addEventListener('focusout', e => { if (native?.keyboard && e.target.matches?.('input') && document.activeElement !== e.target) setTimeout(() => { if (document.activeElement !== e.target) e.target.readOnly = true; }, 0); });
+  document.addEventListener('focusout', e => { if (onTv && e.target.matches?.('input') && document.activeElement !== e.target) setTimeout(() => { if (document.activeElement !== e.target) e.target.readOnly = true; }, 0); });
 }

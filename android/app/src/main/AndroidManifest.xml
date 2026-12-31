@@ -2,10 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Para encontrar las teles de la red y mandarles vídeos. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="Nemo" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
-        android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@style/Nemo">
+        android:allowBackup="false" android:largeHeap="true" android:hardwareAccelerated="true" android:usesCleartextTraffic="true" android:theme="@style/Nemo">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode">
             <intent-filter>

@@ -4,7 +4,7 @@ import { kids, vint, uint } from './chapters.js';
 
 const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || (/Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent));
 let hevc = null;
-const canHevc = () => hevc ??= !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L153.B0"');
+const canHevc = () => hevc = hevc ?? !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L153.B0"');
 // 0: debería ir bien o no se sabe. 1: puede salir sin sonido. 2: puede no abrirse. En la tele decide su reproductor.
 export function fit(s, where = { tv: !!(native?.load || native?.media), apple: apple(), hevc: canHevc() }) {
   if (where.tv) return 0;

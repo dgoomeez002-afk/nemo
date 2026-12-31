@@ -8,7 +8,7 @@ export function h(tag, props = {}, ...kids) {
     else if (k === 'value') el.value = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  if (tag === 'input' && globalThis.NemoNative?.keyboard && !['range', 'color'].includes(props?.type)) el.readOnly = true;
+  if (tag === 'input' && globalThis.NemoNative?.keyboard && !NemoNative.phone?.() && !['range', 'color'].includes(props?.type)) el.readOnly = true;
   el.append(...kids.flat(9).filter(x => x != null && x !== false && x !== ''));
   return el;
 }
@@ -25,6 +25,7 @@ const ICONS = {
   heart: 'M12 21 4 13.2A5.3 5.3 0 0 1 11.5 5.7l.5.5.5-.5A5.3 5.3 0 0 1 20 13.2zM12 18.2l6.6-6.4a3.3 3.3 0 0 0-4.7-4.7L12 9 10.1 7.1a3.3 3.3 0 0 0-4.7 4.7z', hearted: 'M12 21 4 13.2A5.3 5.3 0 0 1 11.5 5.7l.5.5.5-.5A5.3 5.3 0 0 1 20 13.2z',
   prev: 'M15.4 4.6 14 3.2 5.2 12l8.8 8.8 1.4-1.4L8 12z', next: 'M8.6 19.4 10 20.8l8.8-8.8L10 3.2 8.6 4.6 16 12z',
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z', pause: 'M6 5h4v14H6zm8 0h4v14h-4z', expand: 'M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z', sliders: 'M4 6h9v2H4zm13 0h3v2h-3zm-3-2h2v6h-2zM4 16h3v2H4zm7 0h9v2h-9zm-3-2h2v6H8z',
+  cast: 'M3 5h18v14h-7v-2h5V7H5v2H3zm0 12a2 2 0 0 1 2 2H3zm0-4a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4zm0-3a9 9 0 0 1 9 9h-1.8A7.2 7.2 0 0 0 3 11.8z', paste: 'M9 2h6v2h4v18H5V4h4zm0 4H7v14h10V6h-2v2H9z',
   close: 'M6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z', info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 6h2v7h-2zm0-3h2v2h-2z', more: 'M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   out: 'M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h5v2H5v12h12v-5h2v7H3V5z',
   play: 'M7 4v16l13-8z', plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z', check: 'M9 17.2 4.3 12.5l-1.5 1.5L9 20.2 21.2 8l-1.5-1.5z',
