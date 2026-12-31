@@ -4,10 +4,16 @@
 let lib = null; const kit = () => lib = lib || import('../motor-web/mediabunny.js').catch(e => { lib = null; throw e; });
 const EXTRA = { ac3: ['ac3', 'registerAc3Decoder'], eac3: ['ac3', 'registerAc3Decoder'], dts: ['dts', 'registerDtsDecoder'], truehd: ['truehd', 'registerTrueHdDecoder'], mlp: ['truehd', 'registerTrueHdDecoder'], aac: ['aac-encoder', 'registerAacEncoder'] }, loaded = new Map();
 const extra = name => { const x = EXTRA[name]; if (!x) return null; if (!loaded.has(x[0])) loaded.set(x[0], import(`../motor-web/${x[0]}.js`).then(m => m[x[1]](), e => { loaded.delete(x[0]); throw e; })); return loaded.get(x[0]); };
-const files = new Map(), live = new Map(); let open1 = null, serial = 0;
+const files = new Map(), torrentFiles = new Map(), live = new Map(); let open1 = null, serial = 0;
 // Un archivo del ordenador se trata como un enlace más.
 export function fileUrl(file) { for (const u of files.keys()) { URL.revokeObjectURL(u); files.delete(u); } const u = URL.createObjectURL(file); files.set(u, file); return u; }
-export const isFile = url => files.has(url);
+export const isFile = url => files.has(url) || torrentFiles.has(url);
+// URL local opaca para reutilizar la ruta normal del reproductor; los bytes vienen del swarm.
+export function torrentUrl(file) {
+  const url = URL.createObjectURL(new Blob([], { type: file.type || 'application/octet-stream' }));
+  torrentFiles.set(url, file); return url;
+}
+export function releaseTorrentUrl(url) { torrentFiles.delete(url); URL.revokeObjectURL(url); if (open1?.url === url) { open1.in.dispose(); open1 = null; } }
 export const able = () => !!(globalThis.MediaSource || globalThis.ManagedMediaSource) && typeof WebAssembly === 'object';
 
 // Una página https no puede leer enlaces http, aunque <video> sí los abra porque Chrome los pasa solo a https: se hace lo mismo.
@@ -35,9 +41,15 @@ async function reach(link) {
 }
 async function input(url) {
   if (open1?.url === url) return open1; open1?.in.dispose(); open1 = null; reason = '';
-  const file = files.get(url);
+  const file = files.get(url), torrent = torrentFiles.get(url);
   try {
-    const at = file ? null : await reach(url), m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(at, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null }), i = new m.Input({ source: src, formats: m.ALL_FORMATS });
+    const at = file || torrent ? null : await reach(url), m = await kit();
+    const src = file ? new m.BlobSource(file) : torrent ? new m.CustomSource({
+      getSize: () => torrent.length,
+      read: async (start, end) => new Uint8Array(await torrent.arrayBuffer({ start, end: end - 1 })),
+      maxCacheSize: 64 * 2 ** 20
+    }) : new m.UrlSource(at, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null });
+    const i = new m.Input({ source: src, formats: m.ALL_FORMATS });
     if (!await i.canRead()) throw new Unreadable('El archivo no es MP4, MKV, WebM ni TS.');
     return open1 = { url, m, in: i };
   } catch (e) { reason = e instanceof Unreadable ? e.message : 'No se ha podido leer el archivo.'; throw e; }
