@@ -823,8 +823,8 @@ function settings(mine, part) {
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
-    personalizacion: ['Personalización', () => [h('div', { class: 'halves' }, sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
-      onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
+    personalizacion: ['Personalización', () => [h('div', { class: 'halves' }, sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref(SIZE, 1440) === w ? 'true' : 'false',
+      onclick: e => { const b = e.currentTarget; store.setPref(SIZE, w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
       h('section', {}, h('h2', {}, kid ? 'Reproductor' : 'Menú y reproductor'), h('div', { class: 'switches' }, kid ? null : h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('tab.alldebrid', true)), onclick: e => { const v = !store.pref('tab.alldebrid', true); store.setPref('tab.alldebrid', v); e.currentTarget.setAttribute('aria-checked', String(v)); drawTabs(); } },
         h('span', {}, h('strong', {}, 'AllDebrid en el menú'), h('small', {}, 'Si lo quitas, tus archivos siguen en Ajustes › Conectores')), h('i', {})), h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('autonext', true)), onclick: e => { const v = !store.pref('autonext', true); store.setPref('autonext', v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } },
         h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Pasa solo al acabar, con la calidad y el idioma más parecidos')), h('i', {}))))),
@@ -997,15 +997,22 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscree
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
 // En el PC lo hace la ventana; en el móvil, la escala de la página. En un navegador de escritorio ya está Ctrl +.
 const sizable = tv || !!native?.zoom || (!native?.media && matchMedia('(pointer:coarse)').matches);
+const SIZE = hand ? 'size' : 'width'; // el del móvil va aparte: el guardado antes de la 1.0.37 era para la vista de tele
 const SIZES = [[1600, 'Pequeño'], [1440, 'Normal'], [1200, 'Grande']], real = innerWidth;
 function scale() {
-  const w = store.pref('width', 1440), z = ((tv ? real : 1440) / w).toFixed(4);
+  const w = store.pref(SIZE, 1440), z = ((tv ? real : 1440) / w).toFixed(4);
   if (native?.zoom) return native.zoom(+z);
+  if (hand) {
+    // El WebView de Android necesita el ancho escrito: sin él dibuja la página a 980 puntos y se sale de la pantalla. Cambia al girar.
+    const m = document.querySelector('meta[name=viewport]'), v = w === 1440 ? 'width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover' : `width=${Math.round(screen.width / z)},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no,viewport-fit=cover`;
+    if (m.content !== v) m.content = v; return;
+  }
   if (!tv) { document.querySelector('meta[name=viewport]').content = w === 1440 ? 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover' : `initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no,viewport-fit=cover`; return; }
   document.querySelector('meta[name=viewport]').content = `width=${w},initial-scale=${z},minimum-scale=${z},maximum-scale=${z},user-scalable=no`;
 }
 if (tv) document.documentElement.classList.add('tv', 'clear'); else if (hand) document.documentElement.classList.add('clear'); // clear: el vídeo de Android va detrás de la página
-if (tv || (sizable && store.pref('width', 1440) !== 1440)) scale();
+if (tv || (sizable && store.pref(SIZE, 1440) !== 1440)) scale();
+if (hand) addEventListener('resize', scale);
 // Safari ignora user-scalable=no: el pellizco se para aquí. El tamaño se elige en Ajustes.
 for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });

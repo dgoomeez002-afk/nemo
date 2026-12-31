@@ -23,6 +23,8 @@ console.log('WebView', await js('navigator.userAgent'), 'ancho', await js('inner
 ok('sabe que es un móvil', await js("NemoNative.phone()&&!document.documentElement.classList.contains('tv')&&!document.documentElement.classList.contains('tele')"));
 ok('escala de móvil (' + await js('innerWidth') + ' puntos)', await js('innerWidth>320&&innerWidth<520'));
 ok('nada se sale por los lados', await js('document.documentElement.scrollWidth<=innerWidth')); shot('0-inicio');
+await js("location.hash='#/ajustes/personalizacion';0"); await until('los tamaños', () => js("[...document.querySelectorAll('button')].some(b=>b.innerText==='Pequeño')"));
+for (const [t, n] of [['Pequeño', 458], ['Grande', 343], ['Normal', 412]]) { await js(`[...document.querySelectorAll('button')].find(b=>b.innerText==='${t}').click();0`); await wait(1500); const [i, d] = JSON.parse(await js('JSON.stringify([innerWidth,document.documentElement.scrollWidth])')); ok(`tamaño ${t}: ${i} puntos, contenido ${d}`, Math.abs(i - n) < 8 && d <= i + 1); }
 await js("location.hash='#/ajustes/conectores';0"); await until('ajustes', () => js("!!document.querySelector('input[aria-label=\"Clave de TMDB\"]')")); await wait(800); shot('1-conectar');
 ok('botones para conectar', await js("['Conectar AllDebrid','Conseguir mi clave de TMDB','Pegar la clave copiada'].every(t=>document.body.innerText.includes(t))"));
 await js("import('/lib/update.js').then(m=>{m.close();return 1})"); await wait(500); // el aviso de versión nueva taparía el toque

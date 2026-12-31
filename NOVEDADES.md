@@ -1,5 +1,1 @@
-- Móvil Android: Nemo se ve ahora a su tamaño, con la interfaz táctil. El vídeo gira solo a pantalla completa.
-- Botón «Ver en otra pantalla» en el móvil Android: manda el vídeo a una tele con Nemo abierto, a un Chromecast o a teles con DLNA, y el móvil queda de mando.
-- Conectar AllDebrid desde el móvil: se abre con el código puesto y se conecta solo al volver. La clave de TMDB se pega con un toque.
-- Arreglado: en teles y móviles con un Android System WebView antiguo, Nemo se quedaba en blanco.
-- Tele y móvil: la memoria del vídeo se ajusta a cada aparato y la app gasta menos en segundo plano.
+- Móvil Android: arreglados los tamaños «Pequeño» y «Grande», que sacaban la página de la pantalla. Al actualizar vuelve a «Normal».
