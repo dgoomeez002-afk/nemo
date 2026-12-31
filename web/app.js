@@ -943,8 +943,8 @@ function pair(mine, changed, ready) {
   return url;
 }
 
-// ENLACE de «Hacerlo con el móvil»: la página que abre el botón. Detrás se le añade el código de cada vez.
-const PHONE = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/';
+// ENLACE de «ADDON RECOMENDADO»: la página que abre el botón. Detrás se le añade el código de cada vez.
+const PHONE = 'https://pelis-addon.com/configure';
 // Página del móvil: lo que se escribe aquí se guarda en el otro aparato.
 async function linkPage(mine, id = '', code = '') {
   const here2 = id === 'aqui'; if (here2 && store.kid()) return go('#/'); // desde el propio móvil: la misma página, guardando aquí
@@ -1174,7 +1174,7 @@ function settings(mine, part) {
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   // En el PC y en el navegador, el botón con el enlace para hacerlo con el móvil. La dirección es PHONE.
-  const byPhone = () => tv || kid ? null : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), 'Hacerlo con el móvil') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+  const byPhone = () => tv || kid ? null : hand || twoUp() ? h('a', { class: 'btn byphone', href: 'https://pelis-addon.com/configure' }, icon('phone'), 'ADDON RECOMENDADO') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }
