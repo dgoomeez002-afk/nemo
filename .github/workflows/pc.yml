@@ -5,7 +5,7 @@ permissions: { contents: read }
 jobs:
   actualizar:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -15,11 +15,12 @@ jobs:
         run: |
           mkdir -p "/c/nemo prueba" /c/servidor
           cd desktop && npm ci && npm run ffmpeg
-          sed -i 's#https://api.github.com/repos/${REPO}/releases/tags/${tag}#http://127.0.0.1:8000/${tag}.json#; s#https://github.com/${REPO}/releases/download/${tag}/Nemo-PC.exe#http://127.0.0.1:8000/${tag}.exe#' main.js
-          grep -c 127.0.0.1 main.js
-          for v in 1 2 3; do npm version 9.0.$v --no-git-tag-version --allow-same-version; npm run dist; cp dist/Nemo-PC.exe /c/servidor/v9.0.$v.exe
-            echo "{\"assets\":[{\"name\":\"Nemo-PC.exe\",\"size\":$(stat -c %s /c/servidor/v9.0.$v.exe),\"digest\":\"sha256:$(sha256sum /c/servidor/v9.0.$v.exe | cut -d' ' -f1)\"}]}" > /c/servidor/v9.0.$v.json; done
-          cp /c/servidor/v9.0.1.exe "/c/nemo prueba/Nemo-PC.exe"
+          sed -i 's#https://api.github.com/repos/${REPO}/releases/tags/${tag}#http://127.0.0.1:8000/${tag}.json#; s#https://github.com/${REPO}/releases/download/${tag}/${NAME}#http://127.0.0.1:8000/${tag}-${NAME}#' main.js
+          [ "$(grep -c 127.0.0.1 main.js)" = 2 ]
+          for v in 1 2 3; do npm version 9.0.$v --no-git-tag-version --allow-same-version; npm run dist; L=""
+            for n in Nemo-PC.exe Nemo-Instalar.exe; do f=/c/servidor/v9.0.$v-$n; cp dist/$n $f; L="$L{\"name\":\"$n\",\"size\":$(stat -c %s $f),\"digest\":\"sha256:$(sha256sum $f | cut -d' ' -f1)\"},"; done
+            echo "{\"assets\":[${L%,}]}" > /c/servidor/v9.0.$v.json; done
+          cp /c/servidor/v9.0.1-Nemo-PC.exe "/c/nemo prueba/Nemo-PC.exe"
       - name: Actualizar dos veces seguidas
         run: |
           (cd /c/servidor && python -m http.server 8000 >/dev/null 2>&1 &)
@@ -27,6 +28,29 @@ jobs:
           node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.2
           powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
           node tests/pc/actualizar.mjs 'C:\nemo prueba\Nemo-PC.exe' v9.0.3
+          powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3
+      - name: Actualizar una copia con la versión en el nombre, sin que se encadenen
+        run: |
+          (cd /c/servidor && python -m http.server 8000 >/dev/null 2>&1 &)
+          sleep 2; mkdir -p /c/copias; cp /c/servidor/v9.0.1-Nemo-PC.exe /c/copias/Nemo-PC.v1.0.40.exe; cp /c/servidor/v9.0.1-Nemo-PC.exe /c/copias/Nemo-PC.v1.0.40.v1.0.45.exe
+          node tests/pc/actualizar.mjs 'C:\copias\Nemo-PC.v1.0.40.exe' v9.0.2 'C:\copias\Nemo-PC.exe'
+          powershell -Command "Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force"; sleep 3; ls /c/copias
+          [ "$(ls /c/copias)" = Nemo-PC.exe ] && echo "BIEN  solo queda Nemo-PC.exe" || { echo "MAL   quedan copias"; exit 1; }
+      - name: Instalarla, comprobar los accesos directos y actualizarla instalada
+        shell: pwsh
+        run: |
+          Start-Process python -ArgumentList '-m','http.server','8000' -WorkingDirectory C:\servidor -WindowStyle Hidden; Start-Sleep 2
+          Start-Process C:\servidor\v9.0.1-Nemo-Instalar.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\nemo\Nemo.exe"; Get-ChildItem "$env:LOCALAPPDATA\Programs\nemo" | Select-Object Name
+          $links = "$([Environment]::GetFolderPath('Desktop'))\Nemo.lnk", "$([Environment]::GetFolderPath('Programs'))\Nemo.lnk"
+          foreach ($f in @($exe) + $links) { if (Test-Path $f) { "BIEN  $f" } else { "MAL   falta $f"; exit 1 } }
+          (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
+          Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Nemo*' | Select-Object DisplayName, DisplayVersion
+          node tests/pc/actualizar.mjs $exe v9.0.2; if ($LASTEXITCODE) { exit 1 }
+          foreach ($f in @($exe) + $links) { if (-not (Test-Path $f)) { "MAL   tras actualizar falta $f"; exit 1 } }
+          Get-Process Nemo* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          Start-Process "$env:LOCALAPPDATA\Programs\nemo\Uninstall Nemo.exe" -ArgumentList '/S' -Wait; Start-Sleep 8
+          if ((Test-Path $exe) -or (Test-Path $links[0])) { "MAL   no se desinstala"; exit 1 } else { "BIEN  se desinstala" }
   # Lo mismo con las versiones publicadas: la anterior se descarga de GitHub y se actualiza a la última.
   publicada:
     runs-on: windows-latest

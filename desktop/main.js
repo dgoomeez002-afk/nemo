@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, sh
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as media from './media.js';
@@ -63,34 +63,41 @@ ipcMain.handle('open', async (e, { url, title }) => {
 
 // Actualización. Windows no deja tocar Nemo-PC.exe mientras está abierto, así que se descarga al lado, se comprueba su huella
 // y se abre. La versión nueva espera a que se cierre la antigua y se copia encima: tus accesos directos siguen valiendo.
-const REPO = 'dgoomeez002-afk/nemo', SELF = process.env.PORTABLE_EXECUTABLE_FILE, EXE = process.env.NEMO_SUSTITUIR || SELF; // EXE: el archivo que abre la persona
-const beside = tag => EXE.replace(/\.exe$/i, '') + '.' + tag + '.exe';
+const REPO = 'dgoomeez002-afk/nemo', SELF = process.env.PORTABLE_EXECUTABLE_FILE, OLD = process.env.NEMO_SUSTITUIR;
+// El archivo de siempre, sin «.v1.0.40» en el nombre: si se abre una copia con versión, los nombres no se van encadenando.
+const plain = f => f && path.join(path.dirname(f), path.basename(f).replace(/(\.v\d+\.\d+\.\d+)+(?=\.exe$)/i, '')), EXE = plain(OLD || SELF);
+// Instalada con Nemo-Instalar.exe: se actualiza pasando el instalador nuevo en silencio, que la cierra, la cambia y la vuelve a abrir.
+const INSTALLED = !SELF && process.platform === 'win32' && app.isPackaged && existsSync(path.join(path.dirname(process.execPath), 'Uninstall Nemo.exe')), NAME = INSTALLED ? 'Nemo-Instalar.exe' : 'Nemo-PC.exe';
+if (INSTALLED) app.setAppUserModelId('app.nemo.desktop');
+const beside = tag => INSTALLED ? path.join(app.getPath('temp'), `Nemo-Instalar-${tag}.exe`) : EXE.replace(/\.exe$/i, '') + '.' + tag + '.exe';
 async function takeOver() {
+  if (INSTALLED) { const dir = app.getPath('temp'); for (const n of await fs.readdir(dir).catch(() => [])) if (/^Nemo-Instalar-v[\d.]+\.exe$/.test(n)) await fs.rm(path.join(dir, n), { force: true }).catch(() => {}); return; }
   if (!EXE) return;
+  if (SELF !== EXE && !OLD && existsSync(EXE)) return; // una copia vieja abierta a mano no pisa la buena
   if (SELF !== EXE) for (let i = 0; i < 60; i++) {
     try { await fs.copyFile(SELF, EXE + '.tmp'); await fs.rename(EXE + '.tmp', EXE); break; } catch { await new Promise(r => setTimeout(r, 1000)); }
   }
   // Restos de otras actualizaciones. La que está abierta no se puede borrar: se irá la próxima vez.
   const base = path.basename(EXE).replace(/\.exe$/i, ''), dir = path.dirname(EXE);
-  for (const n of await fs.readdir(dir).catch(() => [])) if (n.startsWith(base + '.') && /^(v\d+\.\d+\.\d+\.exe|exe\.(nueva|anterior|tmp))$/i.test(n.slice(base.length + 1)) && path.join(dir, n) !== SELF) await fs.rm(path.join(dir, n), { force: true }).catch(() => {});
+  for (const n of await fs.readdir(dir).catch(() => [])) if (n.startsWith(base + '.') && /^((v\d+\.\d+\.\d+\.)+exe|exe\.(nueva|anterior|tmp))$/i.test(n.slice(base.length + 1)) && path.join(dir, n) !== SELF) await fs.rm(path.join(dir, n), { force: true }).catch(() => {});
 }
 let updating = false;
 ipcMain.handle('update', async (e, tag) => {
   mine(e); if (updating) return;
   const say = (pct, error = null) => { if (!e.sender.isDestroyed()) e.sender.send('update', pct, error); };
   if (!/^v\d+\.\d+\.\d+$/.test(tag)) return say(0, 'Versión no válida.');
-  if (!EXE) { shell.openExternal(`https://github.com/${REPO}/releases/latest`); return say(0, 'Descárgala desde la página que se ha abierto y sustituye la que tienes.'); }
+  if (!EXE && !INSTALLED) { shell.openExternal(`https://github.com/${REPO}/releases/latest`); return say(0, 'Descárgala desde la página que se ha abierto y sustituye la que tienes.'); }
   updating = true; const next = beside(tag); let step = 'buscar la versión';
   try {
-    const info = await (await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`)).json(), asset = info.assets.find(a => a.name === 'Nemo-PC.exe');
+    const info = await (await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`)).json(), asset = info.assets.find(a => a.name === NAME);
     if (!/^sha256:[0-9a-f]{64}$/.test(asset?.digest || '')) throw new Error('sin huella');
-    step = 'descargarla'; const r = await net.fetch(`https://github.com/${REPO}/releases/download/${tag}/Nemo-PC.exe`); if (!r.ok) throw new Error('descarga');
+    step = 'descargarla'; const r = await net.fetch(`https://github.com/${REPO}/releases/download/${tag}/${NAME}`); if (!r.ok) throw new Error('descarga');
     const f = await fs.open(next, 'w'), sum = createHash('sha256'); let done = 0, last = -1;
     try { for await (const c of r.body) { await f.writeFile(c); sum.update(c); done += c.length; const p = Math.floor(done * 99 / asset.size); if (p !== last) say(last = p); } } finally { await f.close(); }
     step = 'comprobarla'; if ('sha256:' + sum.digest('hex') !== asset.digest) throw new Error('huella');
     step = 'abrirla'; app.releaseSingleInstanceLock();
-    const env = { ...process.env, NEMO_SUSTITUIR: EXE }; for (const k of Object.keys(env)) if (k.startsWith('PORTABLE_EXECUTABLE')) delete env[k];
-    const child = spawn(next, [], { detached: true, stdio: 'ignore', env }); await new Promise((ok, ko) => { child.once('spawn', ok); child.once('error', ko); });
+    const env = { ...process.env, ...(INSTALLED ? {} : { NEMO_SUSTITUIR: EXE }) }; for (const k of Object.keys(env)) if (k.startsWith('PORTABLE_EXECUTABLE')) delete env[k];
+    const child = spawn(next, INSTALLED ? ['--updated', '/S', '--force-run'] : [], { detached: true, stdio: 'ignore', env }); await new Promise((ok, ko) => { child.once('spawn', ok); child.once('error', ko); });
     child.unref(); app.quit();
   } catch (x) {
     app.requestSingleInstanceLock(); await fs.rm(next, { force: true }).catch(() => {}); updating = false;

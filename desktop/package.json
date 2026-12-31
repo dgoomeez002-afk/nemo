@@ -11,7 +11,7 @@
     "web": "node -e \"const f=require('fs');f.rmSync('web',{recursive:true,force:true});f.cpSync('../web','web',{recursive:true})\"",
     "start": "npm run web && electron .",
     "smoke": "npm run web && electron . --smoke",
-    "dist": "npm run web && electron-builder --win portable --publish never",
+    "dist": "npm run web && electron-builder --win portable nsis --publish never",
     "dist:mac": "npm run web && electron-builder --mac dmg --publish never",
     "ffmpeg": "node ffmpeg.mjs"
   },
@@ -49,6 +49,17 @@
     },
     "dmg": {
       "title": "Nemo"
+    },
+    "nsis": {
+      "artifactName": "Nemo-Instalar.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nemo",
+      "uninstallDisplayName": "Nemo",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     }
   }
 }
