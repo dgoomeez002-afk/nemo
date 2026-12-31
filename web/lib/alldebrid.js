@@ -54,7 +54,7 @@ export async function unlock(link) {
 export const converted = async (id, stream) => settle(await call('/v4/link/streaming', { id, stream }));
 
 // Addons Stremio: preparar un infoHash y localizar los enlaces de vídeo que AllDebrid devuelve.
-const VIDEO_FILE = /\\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mpe?g|wmv)$/i;
+const VIDEO_FILE = /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mpe?g|wmv)$/i;
 export function normalizeInfoHash(value) {
   const raw = String(value || '').trim();
   const xt = raw.match(/(?:^|[?&])xt=urn:btih:([^&]+)/i);
