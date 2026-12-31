@@ -23,7 +23,8 @@ export function deskEngine(on, box) {
     get video() { return real?.video; }, say: t => real?.say?.(t) || '',
     async load(url, pos, headers) {
       const me = ++turn; real?.destroy(); real = null; on({ pos, dur: 0, playing: false, buffering: true, audio: [], text: [], w: 0, h: 0 });
-      const head = JSON.stringify(headers || {}), info = /\.m3u8(\?|$)/i.test(url) ? { error: 1 } : await native.media.probe(url, head).catch(() => ({ error: 1 })); if (dead || me !== turn) return;
+      // Se mira dos veces: si un servidor lento falla a la primera, abrirlo a ciegas podría dejarlo sin sonido.
+      const head = JSON.stringify(headers || {}); let info = { error: 1 }; for (let i = 0; i < 2 && info.error && !/\.m3u8(\?|$)/i.test(url); i++) { info = await native.media.probe(url, head).catch(() => ({ error: 1 })); if (dead || me !== turn) return; }
       const v = info.streams?.find(s => s.type === 'video'), a = (info.streams || []).filter(s => s.type === 'audio'), t = (info.streams || []).filter(s => s.type === 'subtitle' && TEXT.includes(s.codec));
       const simple = /mp4|mov/.test(info.format || '') && v && plays(`video/mp4; codecs="${mime(v)}"`) && a.length < 2 && a.every(x => ['aac', 'mp3', 'opus', 'flac'].includes(x.codec)) && !t.length;
       if (!v || !(info.dur > 0) || simple) { real = webEngine(on, box); real.load(url, pos); } else { real = muxEngine(on, box, info, v, a, t); real.load(url, pos, head); }

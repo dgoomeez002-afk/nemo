@@ -67,7 +67,31 @@ jobs:
         with: { merge-multiple: true }
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
-          printf '%s\n\n---\n\nAndroid TV: Nemo-AndroidTV.apk. Windows: Nemo-PC.exe (no se instala, se abre directamente).\n' "$(cat NOVEDADES.md)" > notas.md
+          printf '%s\n\n---\n\nAndroid TV: Nemo-AndroidTV.apk. Windows: Nemo-PC.exe (no se instala, se abre directamente). Mac con chip M1 o posterior: Nemo-Mac.dmg. Mac con Intel: Nemo-Mac-Intel.dmg. En Mac, la primera vez hay que permitirla en Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente.\n' "$(cat NOVEDADES.md)" > notas.md
           gh release create "v1.0.${{ github.run_number }}" Nemo-AndroidTV.apk Nemo-PC.exe --target "$GITHUB_SHA" \
             --title "Nemo 1.0.${{ github.run_number }}" \
             --notes-file notas.md
+  # Va después y por su cuenta: a veces GitHub tarda en dar un Mac, y no debe frenar a los demás.
+  mac:
+    needs: publicar
+    permissions: { contents: write }
+    strategy: { fail-fast: false, matrix: { include: [{ so: macos-15, arq: arm64, npm: arm64, nombre: Nemo-Mac.dmg }, { so: macos-15-intel, arq: x86_64, npm: x64, nombre: Nemo-Mac-Intel.dmg }] } }
+    runs-on: ${{ matrix.so }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        id: ff
+        with: { path: desktop/ffmpeg, key: "ffmpeg-${{ matrix.arq }}-${{ hashFiles('desktop/motor-mac.sh') }}" }
+      - if: steps.ff.outputs.cache-hit != 'true'
+        run: bash desktop/motor-mac.sh ${{ matrix.arq }}
+      - working-directory: desktop
+        run: |
+          npm ci
+          npm version 1.0.${{ github.run_number }} --no-git-tag-version --allow-same-version
+          npm run smoke
+          npm run dist:mac -- --${{ matrix.npm }}
+          mv dist/*.dmg ../${{ matrix.nombre }}
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: gh release upload "v1.0.${{ github.run_number }}" ${{ matrix.nombre }} --clobber

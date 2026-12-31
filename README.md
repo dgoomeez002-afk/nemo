@@ -15,6 +15,7 @@ Nemo no incluye ni busca contenido, y no descarga torrents. Cada persona respond
 |---|---|
 | **Android TV / Google TV** | Descarga `Nemo-AndroidTV.apk` desde [Releases](../../releases/latest) (por ejemplo, con la app Downloader) y ábrelo. |
 | **Windows** | Descarga `Nemo-PC.exe` desde [Releases](../../releases/latest) y ábrelo. No se instala. Al no estar firmado, Windows puede mostrar un aviso. |
+| **Mac** (macOS 12 o posterior) | Descarga `Nemo-Mac.dmg` (chip M1 o posterior) o `Nemo-Mac-Intel.dmg` desde [Releases](../../releases/latest), ábrelo y arrastra Nemo a Aplicaciones. No está firmado por Apple: la primera vez, Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente. |
 | **iPhone** | Abre la web del proyecto en Safari, pulsa Compartir y «Añadir a pantalla de inicio». |
 
 Para la web: **Settings → Pages → Source: GitHub Actions** y después ejecuta «Web para iPhone» en la pestaña Actions.
@@ -43,4 +44,4 @@ Nemo avisa cuando hay una versión nueva en Releases y se actualiza desde la pro
 
 ## FFmpeg
 
-La versión de Windows lleva dentro [FFmpeg](https://ffmpeg.org), con licencia LGPL 2.1 o posterior, como programa aparte. El texto de la licencia y el origen de la compilación van en la carpeta `ffmpeg` del programa.
+Las versiones de Windows y Mac llevan dentro [FFmpeg](https://ffmpeg.org), con licencia LGPL 2.1 o posterior, como programa aparte. El texto de la licencia y el origen de la compilación van en la carpeta `ffmpeg` del programa.
