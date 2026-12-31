@@ -318,7 +318,7 @@ export function play(media) {
   async function check() {
     engine.pause(); mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, 'Probando este vídeo…'), h('p', {}, 'Tarda unos segundos.')); problem.hidden = false;
-    const r = await diagnose(url).catch(() => ({ lines: [[false, 'La prueba no ha podido terminar.']], good: false })); if (closed) return;
+    const r = await diagnose(url, media.headers || {}).catch(() => ({ lines: [[false, 'La prueba no ha podido terminar.']], good: false })); if (closed) return;
     const text = [r.good ? 'Resultado: SÍ se puede' : 'Resultado: NO se puede', ...r.lines.map(([ok, t]) => (ok ? '✓ ' : '✗ ') + t)].join('\n');
     problem.replaceChildren(h('h2', {}, r.good ? 'Este vídeo se puede ver aquí con sonido' : 'Este vídeo no se puede leer aquí'), h('ul', { class: 'probe' }, r.lines.map(([ok, t]) => h('li', { class: ok ? 'yes' : 'no' }, t))),
       h('div', { class: 'actions' }, navigator.clipboard ? h('button', { class: 'main', onclick: () => navigator.clipboard.writeText(text).then(() => toast('Resultado copiado.'), () => toast('No se ha podido copiar.')) }, 'Copiar resultado') : null, h('button', { onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), h('button', { onclick: () => close() }, 'Cerrar')));
