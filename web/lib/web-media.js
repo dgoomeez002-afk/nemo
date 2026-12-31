@@ -2,8 +2,9 @@
 // Lee MP4, MKV, WebM o TS (un archivo elegido o un enlace que se deje leer), pasa la imagen tal cual y convierte el sonido Dolby, DTS o TrueHD a AAC.
 // Las piezas (Mediabunny, MPL-2.0) pesan: solo se descargan cuando un vídeo las necesita.
 let lib = null; const kit = () => lib = lib || import('../motor-web/mediabunny.js').catch(e => { lib = null; throw e; });
-const EXTRA = { ac3: ['ac3', 'registerAc3Decoder'], eac3: ['ac3', 'registerAc3Decoder'], dts: ['dts', 'registerDtsDecoder'], truehd: ['truehd', 'registerTrueHdDecoder'], mlp: ['truehd', 'registerTrueHdDecoder'], aac: ['aac-encoder', 'registerAacEncoder'] }, loaded = new Map();
-const extra = name => { const x = EXTRA[name]; if (!x) return null; if (!loaded.has(x[0])) loaded.set(x[0], import(`../motor-web/${x[0]}.js`).then(m => m[x[1]](), e => { loaded.delete(x[0]); throw e; })); return loaded.get(x[0]); };
+const EXTRA = { ac3: ['ac3', 'registerAc3Decoder'], ec3: ['ac3', 'registerAc3Decoder'], eac3: ['ac3', 'registerAc3Decoder'], dts: ['dts', 'registerDtsDecoder'], dtsc: ['dts', 'registerDtsDecoder'], dtsh: ['dts', 'registerDtsDecoder'], dtsl: ['dts', 'registerDtsDecoder'], dtshd: ['dts', 'registerDtsDecoder'], truehd: ['truehd', 'registerTrueHdDecoder'], mlp: ['truehd', 'registerTrueHdDecoder'], mlpa: ['truehd', 'registerTrueHdDecoder'], aac: ['aac-encoder', 'registerAacEncoder'] }, loaded = new Map();
+// Mediabunny puede devolver los nombres de codec en forma Matroska/FFmpeg (ac-3, ec-3, dts-hd), no solo los nombres cortos.
+const extra = name => { const key = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, ''); const x = EXTRA[key]; if (!x) return null; if (!loaded.has(x[0])) loaded.set(x[0], import(`../motor-web/${x[0]}.js`).then(m => m[x[1]](), e => { loaded.delete(x[0]); throw e; })); return loaded.get(x[0]); };
 const files = new Map(), live = new Map(); let open1 = null, serial = 0;
 // Un archivo del ordenador se trata como un enlace más.
 export function fileUrl(file) { for (const u of files.keys()) { URL.revokeObjectURL(u); files.delete(u); } const u = URL.createObjectURL(file); files.set(u, file); return u; }
