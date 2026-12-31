@@ -1,6 +1,3 @@
-- Nemo para Mac, con su propio motor de vídeo.
-- Los perfiles infantiles con límite ven en Inicio el tiempo que les queda.
-- Ajustes aprovecha toda la pantalla: Inicio en dos columnas, el color debajo, y un editor de perfiles más claro.
-- El tiempo de vídeo se elige por semana o día a día, y se ve lo que queda hoy.
-- Móvil: las temporadas de una serie se eligen en un desplegable.
-- Buscador: las categorías están arriba, al lado del cuadro de búsqueda.
+- Series: el botón del siguiente episodio sale abajo a la derecha a falta de 3 minutos. Puedes pasar ya o cancelarlo, y si no tocas nada pasa solo al acabar.
+- El aviso sale aunque el addon tarde o falle. Si no aparece una fuente parecida, Nemo abre el siguiente episodio para que la elijas.
+- Tele: durante el aviso, ▲ pasa al siguiente episodio y Atrás lo quita.

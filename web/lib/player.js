@@ -17,7 +17,7 @@ const STEP = 10, SPEEDS = [0.75, 1, 1.25, 1.5, 2], SLEEP = [0, 15, 30, 45, 60, 9
 const FITS = ['Original (con bandas negras)', 'Ampliada (recorta los bordes)', 'Estirada (deforma la imagen)'];
 
 // media: { url, title, heading, episode, logo, overview, key, info, quality, skips, series, subtitles, headers, streams, convert, onclose,
-// next: () => media siguiente o null, onnext(media), carry: { speed, sleep, sleepAt, fit }, timeup(seguir) }
+// next: { peek() => { label }, find() => media o null, open(): su página, auto }, onnext(media), carry: { speed, sleep, sleepAt, fit }, timeup(seguir) }
 export function play(media) {
   if (!webUrl(media.url)) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
@@ -26,7 +26,7 @@ export function play(media) {
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
   ({ speed, sleep, sleepAt, fit } = { speed, sleep, sleepAt, fit, ...media.carry });
   const memory = media.series && media.info?.id; let heard = false, read = false; // audio y subtítulos recordados de la serie
-  let job = null, up = null, noNext = false, leaving = false; // siguiente episodio
+  let ep = null, asked = 0, job = null, busyNext = false, tries = 0, retryAt = 0, up = null, noNext = false, leaving = false; // siguiente episodio
   const now = () => s.pos + (s.playing && !s.buffering ? Math.min(2, (Date.now() - at) / 1000) * speed : 0);
 
   // ---------- piezas ----------
@@ -38,8 +38,8 @@ export function play(media) {
   const pp = h('button', { class: 'pplay', tabindex: '-1', onclick: () => toggle() }), time = h('span', {}), chap = h('small', { class: 'pchap' }), hint = h('small', { class: 'phint' }), left = h('span', { class: 'pleft' }), ends = h('small', {});
   const skip = h('button', { class: 'skip main', tabindex: '-1', hidden: true, onclick: () => { seek(+skip.dataset.to); skip.hidden = true; } });
   const problem = h('div', { class: 'problem', hidden: true });
-  const upIn = h('small', {}), upName = h('strong', {}), upBox = h('div', { class: 'upnext', role: 'status', hidden: true }, upIn, upName, tv ? h('small', {}, 'OK: ver ahora  ·  Atrás: quitar')
-    : h('div', { class: 'actions' }, h('button', { class: 'main', tabindex: '-1', onclick: () => goNext(up) }, 'Ver ahora'), h('button', { tabindex: '-1', onclick: () => dropNext() }, 'Cancelar')));
+  const upIn = h('small', { 'aria-live': 'off' }), upName = h('strong', {}), upKeys = h('small', {}), upBox = h('div', { class: 'upnext', role: 'status', hidden: true }, upIn, upName, tv ? upKeys
+    : h('div', { class: 'actions' }, h('button', { class: 'main', tabindex: '-1', onclick: () => nextNow() }, 'Ver ahora'), h('button', { tabindex: '-1', onclick: () => dropNext() }, 'Cancelar')));
   const about = div('pabout', h('small', {}, 'Estás viendo'), webUrl(media.logo) ? h('img', { class: 'logo', src: media.logo, alt: name, onerror: e => e.target.replaceWith(h('strong', {}, name)) }) : h('strong', {}, name),
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
@@ -75,23 +75,36 @@ export function play(media) {
     }
   }
   // ---------- siguiente episodio ----------
+  // El aviso sale a falta de 3 minutos con solo saber qué episodio toca; su fuente se busca aparte, desde un minuto antes y con reintentos.
   function upcoming(t, d) {
-    const rest = (d - t) / speed;
-    if (!job && media.next && d > 60 && d - t < Math.min(90, d / 3)) job = Promise.resolve(media.next()).catch(() => null).then(m => up = m);
-    const on = !!up && !noNext && !leaving && mode === '' && rest <= Math.min(30, d / 6); upBox.hidden = !on;
-    if (on) { upIn.textContent = `Siguiente episodio en ${Math.max(0, Math.ceil(rest))} s`; upName.textContent = up.episode || up.title; }
+    if (!media.next || d <= 60) return false;
+    if (!ep && asked < 4 && Date.now() > retryAt) { asked++; retryAt = Date.now() + 20000; media.next.peek().then(x => { ep = x; retryAt = 0; if (!x) asked = 9; }).catch(() => {}); }
+    const rest = (d - t) / speed, lead = Math.min(180, d / 4), last = media.next.auto && rest <= Math.min(30, d / 6);
+    if (ep && !noNext && rest < lead + 60 && tries < 5 && Date.now() > retryAt) search();
+    const on = !!ep && !noNext && !leaving && mode === '' && rest <= lead; upBox.hidden = !on; upBox.classList.toggle('calm', !last);
+    if (on) { upIn.textContent = media.next.auto ? 'Siguiente episodio en ' + (last ? Math.max(0, Math.ceil(rest)) + ' s' : clock(rest)) : 'Siguiente episodio'; upName.textContent = ep.label; upKeys.textContent = (last ? 'OK' : '▲') + ': ver ahora  ·  Atrás: quitar'; }
     return on;
+  }
+  function search() {
+    if (up || busyNext) return job;
+    busyNext = true; tries++;
+    return job = media.next.find().catch(() => null).then(m => { up = m; busyNext = false; retryAt = Date.now() + 25000; return m; });
+  }
+  // Pasa al siguiente. Si no aparece una fuente parecida, abre la página del episodio para elegirla a mano.
+  async function nextNow() {
+    if (leaving || closed || !ep) return; leaving = true; upBox.hidden = true; engine.pause(); wait.classList.add('on'); if (!up) toast('Buscando el siguiente episodio…');
+    const m = up || await Promise.race([search(), new Promise(ok => setTimeout(ok, 25000, null))]);
+    if (closed) return; if (m) return goNext(m);
+    if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
   }
   function dropNext() { noNext = true; paint(); }
   function goNext(m) {
     if (!m || closed) return; if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur);
     m.carry = { speed, sleep, sleepAt, fit }; close(true); media.onnext(m);
   }
-  async function ended() {
-    if (leaving) return; if (!job || noNext) return close();
-    leaving = true; wait.classList.add('on');
-    const m = await Promise.race([job, new Promise(ok => setTimeout(ok, 15000, null))]);
-    if (closed) return; m && !noNext && !(sleepAt && Date.now() > sleepAt) ? goNext(m) : close();
+  function ended() {
+    if (leaving) return;
+    ep && media.next.auto && !noNext && !(sleepAt && Date.now() > sleepAt) ? nextNow() : close();
   }
   // ---------- límite de tiempo del perfil infantil ----------
   let last = Date.now(), spent = 0, warned = false;
@@ -115,7 +128,7 @@ export function play(media) {
     rail.setAttribute('aria-valuenow', Math.round(aimAt)); rail.setAttribute('aria-valuemax', Math.round(d)); rail.setAttribute('aria-valuetext', clock(aimAt));
     time.textContent = clock(t); chap.textContent = chapter(aimAt)?.name || ''; left.textContent = d ? '-' + clock(d - t) : ''; ends.textContent = d ? 'Termina a las ' + hour(Date.now() + (d - t) / speed * 1000) : ''; nowAt.textContent = hour(Date.now());
     if (pp.dataset.on !== String(!!s.playing)) { pp.dataset.on = !!s.playing; pp.replaceChildren(icon(s.playing ? 'pause' : 'play')); pp.setAttribute('aria-label', s.playing ? 'Pausar' : 'Reproducir'); }
-    wait.classList.toggle('on', !!s.buffering);
+    wait.classList.toggle('on', !!s.buffering || leaving);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
     const k = (media.skips || []).find(x => t >= x.start && t < x.end - 1); const soon = upcoming(t, d); skip.hidden = !k || mode !== '' || soon; if (k) { skip.textContent = k.label; skip.dataset.to = k.end; }
@@ -230,8 +243,8 @@ export function play(media) {
     repeat = e.repeat ? repeat + 1 : 0; const step = STEP * (repeat > 25 ? 12 : repeat > 10 ? 3 : 1);
     if (k === 'ArrowLeft' || k === 'ArrowRight') scrub(k === 'ArrowRight' ? step : -step);
     else if (k === 'ArrowDown') panel();
-    else if (k === 'ArrowUp') wake();
-    else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !upBox.hidden && k === 'Enter' ? goNext(up) : !skip.hidden && k === 'Enter' ? skip.click() : toggle(); }
+    else if (k === 'ArrowUp') upBox.hidden ? wake() : nextNow();
+    else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !upBox.hidden && !upBox.classList.contains('calm') && k === 'Enter' ? nextNow() : !skip.hidden && k === 'Enter' ? skip.click() : toggle(); }
     else if (k === 'f' || k === 'F') full();
     else if (k === 'Escape') goBack();
     else return;
@@ -247,7 +260,7 @@ export function play(media) {
   const finger = () => matchMedia('(pointer:coarse)').matches; let lastTap = 0;
   box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && mode === '') wake(2500); });
   box.addEventListener('click', e => {
-    if (tv || mode === 'panel' || e.target.closest('button,.prail,.shot,.problem')) return;
+    if (tv || mode === 'panel' || e.target.closest('button,.prail,.shot,.problem,.upnext')) return;
     if (!finger()) return toggle();
     if (Date.now() - lastTap < 300) seek(now() + (e.clientX > innerWidth / 2 ? STEP : -STEP)); else if (Date.now() < shown) { shown = 0; paint(); } else wake();
     lastTap = Date.now();

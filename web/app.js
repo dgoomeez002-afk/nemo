@@ -499,24 +499,30 @@ function sources(mine, body, t, vid, sub, extra, show) {
 function mediaOf({ s, q, addon, t, vid, sub, subs, skips, extra, show, page }) {
   return { ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, skips, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
     headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...subs],
-    next: show && store.pref('autonext', true) ? () => follow({ s, q, addon, t, vid, extra, show, page }) : null,
+    next: show ? { auto: store.pref('autonext', true), peek: async () => { const ep = await after(show, vid); return ep && { label: epName(ep) }; }, find: () => follow({ s, q, addon, t, vid, extra, show, page }),
+      open: async () => { const ep = await after(show, vid); if (ep && (!page || page.mine === turn)) { history.replaceState(history.state, '', titleHash(t, ep.id)); route(); } } } : null,
     // Si se han encadenado episodios, al salir se queda en la página del último.
     onclose: page && page.vid !== vid ? () => setTimeout(() => { if (page.mine === turn) { history.replaceState(history.state, '', titleHash(t, vid)); route(); } }) : null };
 }
-async function follow({ s, q, addon, t, vid, extra, show, page }) {
-  const parts = vid.split(':'), guess = Number(parts[parts.length - 2]), order = show.seasons.filter(x => x.n > 0).sort((a, b) => a.n - b.n), today = new Date().toLocaleDateString('sv');
-  let at = order.findIndex(x => x.n === guess), eps = at < 0 ? [] : await show.loadSeason(order[at].n), i = eps.findIndex(e => e.id === vid); if (i < 0) return null;
+const epName = ep => `T${ep.season} E${ep.episode} · ${ep.title || ''}`;
+// El episodio que va después de vid, si ya se ha estrenado.
+async function after(show, vid) {
+  const parts = vid.split(':'), guess = Number(parts[parts.length - 2]), num = Number(parts[parts.length - 1]), order = show.seasons.filter(x => x.n > 0).sort((a, b) => a.n - b.n), today = new Date().toLocaleDateString('sv');
+  const at = order.findIndex(x => x.n === guess), eps = at < 0 ? [] : await show.loadSeason(order[at].n); let i = eps.findIndex(e => e.id === vid); if (i < 0) i = eps.findIndex(e => e.episode === num); if (i < 0) return null;
   let ep = eps[i + 1]; if (!ep && order[at + 1]) ep = (await show.loadSeason(order[at + 1].n))[0];
-  if (!ep || (ep.released && ep.released > today)) return null;
+  return !ep || (ep.released && ep.released > today) ? null : ep;
+}
+async function follow({ s, q, addon, t, vid, extra, show, page }) {
+  const ep = await after(show, vid); if (!ep) return null;
   const found = [], wait = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(ok => setTimeout(ok, ms, other))]);
-  await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name, fit: fit(x) }); })), 12000);
+  await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name, fit: fit(x) }); })), 25000);
   // La fuente más parecida a la de ahora: mismo grupo, calidad, idioma y addon; después, tamaño parecido.
   const has = (x, k) => x.tags.includes(k), group = s.behaviorHints?.bingeGroup;
   const points = x => (group && x.s.behaviorHints?.bingeGroup === group ? 20 : 0) + (x.q.res === q.res ? 8 : 0) + ['Castellano', 'Latino', 'VOSE'].reduce((n, k) => n + (has(x.q, k) === has(q, k) ? 3 : 0), 0)
     + (x.addon === addon ? 3 : 0) + (x.fit > fit(s) ? -10 : 0) + (has(x.q, 'Dolby Vision') === has(q, 'Dolby Vision') ? 1 : 0);
   const best = found.map(x => ({ ...x, n: points(x), far: Math.abs(x.q.bytes - q.bytes) })).sort((a, b) => b.n - a.n || a.far - b.far)[0]; if (!best) return null;
   const [subs, skips] = await Promise.all([wait(ext.subtitles(t.type, ep.id), 4000, []), wait(segments(ep.id), 4000, [])]);
-  return mediaOf({ ...best, t, vid: ep.id, sub: `T${ep.season} E${ep.episode} · ${ep.title || ''}`, subs, skips, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
+  return mediaOf({ ...best, t, vid: ep.id, sub: epName(ep), subs, skips, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
 }
 function option(s, q, addon, t, vid, sub, subs, extra, show) {
   const page = webUrl(s.externalUrl) || (s.ytId && 'https://www.youtube.com/watch?v=' + enc(s.ytId)), direct = webUrl(s.url);
@@ -702,7 +708,7 @@ function settings(mine, part) {
     personalizacion: ['Personalización', () => [h('div', { class: 'halves' }, sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',
       onclick: e => { const b = e.currentTarget; store.setPref('width', w); scale(); [...b.parentElement.children].forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); } }, name)))): null,
       h('section', {}, h('h2', {}, 'Reproductor'), h('div', { class: 'switches' }, h('button', { class: 'switch', role: 'switch', 'aria-checked': String(store.pref('autonext', true)), onclick: e => { const v = !store.pref('autonext', true); store.setPref('autonext', v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } },
-        h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Con la calidad y el idioma más parecidos')), h('i', {}))))),
+        h('span', {}, h('strong', {}, 'Siguiente episodio automático'), h('small', {}, 'Pasa solo al acabar, con la calidad y el idioma más parecidos')), h('i', {}))))),
       h('section', {}, h('h2', {}, 'Inicio'), h('p', {}, 'Elige lo que quieres ver en la pantalla de inicio.'), h('div', { class: 'switches' }, HOME.filter(([id]) => !kid || id !== 'addons').map(([id, name, text]) => h('button', { class: 'switch', role: 'switch', 'aria-checked': String(shows(id)),
         onclick: e => { const v = !shows(id); store.setPref('home.' + id, v); kept.clear(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('span', {}, h('strong', {}, name), h('small', {}, text)), h('i', {}))))),
       h('section', {}, h('h2', {}, 'Color'), colorPicker())]],
