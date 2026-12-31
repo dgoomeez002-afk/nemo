@@ -1296,13 +1296,29 @@ function settings(mine, part) {
   }
   if (kid) for (const k of Object.keys(panels)) if (!['apariencia', 'inicio', 'ficha', 'reproduccion', 'audio', 'sistema'].includes(k)) delete panels[k];
   part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema' }[part] || part; if (!panels[part]) part = 'apariencia';
-  const PIC = { conectores: 'key', addons: 'cloud', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
-  const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, icon(PIC[id]), h('span', {}, name))));
+  const SHORT = { conectores: 'Cuentas', apariencia: 'Aspecto', reproduccion: 'Vídeo', audio: 'Idioma', abrir: 'Abrir' }, PIC = { conectores: 'key', addons: 'cloud', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
+  const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, icon(PIC[id]), h('span', { class: 'lname' }, name), h('span', { class: 'sname', 'aria-hidden': 'true' }, SHORT[id] || name))));
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
     [...menu.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.part === id ? 'true' : 'false'));
-    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); scrollTo(0, 0);
+    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); if (twoUp()) lighten(id); scrollTo(0, 0);
   }
+  // En el móvil: el nombre del apartado arriba, las cuentas plegadas y los textos largos recogidos.
+  function lighten(id) {
+    if (id === 'conectores') {
+      const state = { AllDebrid: () => !!store.secret('alldebrid'), TMDB: () => !!store.secret('tmdb'), Trakt: () => trakt.linked() }, box = h('div', { class: 'lines' });
+      [...panel.children].filter(s => state[s.firstChild?.textContent]).forEach(s => {
+        const name = s.firstChild.textContent, val = h('span', { class: 'val' }), body = h('div', { class: 'foldbody', hidden: name !== 'TMDB' || state.TMDB() || null }), paint = () => { const on = state[name](); val.textContent = on ? 'Conectado' : 'Sin conectar'; val.classList.toggle('set', on); };
+        const top = h('button', { class: 'lin', 'aria-expanded': String(!body.hidden), onclick: () => { body.hidden = !body.hidden; top.setAttribute('aria-expanded', String(!body.hidden)); } }, say(name), val, icon('next'));
+        s.firstChild.remove(); body.append(...s.childNodes); new MutationObserver(paint).observe(body, { childList: true, subtree: true }); paint(); box.append(h('div', { class: 'fold' }, top, body)); s.remove();
+      });
+      panel.prepend(box);
+    }
+    if (panel.querySelector('h2')?.textContent !== panels[id][0]) panel.prepend(h('h2', { class: 'ptitle' }, panels[id][0]));
+    panel.querySelectorAll('section>p,.panel>p').forEach(p => { if (p.textContent.length < 90 || p.textContent.startsWith('Aviso')) return; p.classList.add('cut'); p.after(h('button', { class: 'readmore', onclick: e => { p.classList.remove('cut'); e.currentTarget.remove(); } }, 'Leer más')); });
+  }
+  // La explicación de un interruptor sale debajo al tocarlo.
+  panel.addEventListener('click', e => { const b = e.target.closest('.lin.switch'); if (!b) return; panel.querySelectorAll('.told').forEach(x => x !== b && x.classList.remove('told')); b.classList.add('told'); });
   view.replaceChildren(h('div', { class: 'prefs' }, h('div', { class: 'pside' }, h('h1', {}, 'Ajustes'), menu), panel));
   open(part);
 }
