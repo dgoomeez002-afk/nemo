@@ -14,6 +14,7 @@ export function look() {
   const d = document.documentElement, s = d.style;
   d.dataset.look = pref('look', 'nemo'); d.dataset.bar = side() ? 'lado' : 'arriba'; d.dataset.barstyle = pref('bar.style', 'abierta');
   d.dataset.depth = pref('card.depth', false) ? 'si' : 'no'; d.dataset.labels = pref('card.labels', true) ? 'si' : 'no'; d.dataset.fav = pref('card.fav', true) ? 'si' : 'no';
+  d.dataset.hero = pref('hero.size', '');
   s.setProperty('--cw', pref('card.w', 1)); s.setProperty('--cr', pref('card.r', 16) + 'px'); s.setProperty('--sub', pref('sub.size', 1)); d.dataset.sub = pref('sub.back', false) ? 'fondo' : '';
 }
 

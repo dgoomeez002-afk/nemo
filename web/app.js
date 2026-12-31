@@ -41,9 +41,10 @@ function cover(t, up) {
   return h('img', { src, alt: '', loading: 'lazy', decoding: 'async', onerror: e => { const o = image(base); o ? e.target.replaceWith(o) : e.target.remove(); } });
 }
 const logoNear = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; logoNear.unobserve(e.target); const a = e.target; tmdb.logoOf(a.item).then(src => { if (src) a.querySelector('.art b')?.replaceChildren(h('img', { class: 'cardlogo', src, alt: '', onerror: x => x.target.replaceWith(a.item.title) })); }); }), { rootMargin: '200px' });
+const nameOf = t => h('span', { class: 'name' }, t.title, t.year ? h('small', {}, t.year) : null);
 function card(t, force) {
   const up = (force === true || tall()) && t.poster;
-  const a = h('a', { class: up ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, cover(t, up), up ? null : h('b', {}, t.title)));
+  const a = h('a', { class: up ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, cover(t, up), up ? null : h('b', {}, t.title)), up ? nameOf(t) : null);
   a.item = t; if (!up && store.pref('card.logo', false) && store.secret('tmdb')) logoNear.observe(a); return withMenu(a);
 }
 // ---------- menú de una carátula: mantener OK o el dedo, clic derecho o el botón ⋯ ----------
@@ -124,7 +125,7 @@ function lazyShelf(name, load, mine, up, draw = card) {
 }
 // Qué se ve en Inicio: se elige en Ajustes › Personalización.
 const LISTS = ['trend', 'pmovie', 'pseries', 'tmovie', 'tseries'];
-const HOME = [['cats', 'Botones: ¿Qué vemos?, Sorpréndeme y categorías'], ['watching', 'Seguir viendo'], ['fresh', 'Episodios nuevos'], ['lista', 'Favoritos'], ['worlds', 'Universos'], ['top10', 'Top 10 de hoy'], ['similar', 'Porque viste…'], ['trec', 'Recomendadas para ti (Trakt)'], ['tmes', 'Más vistas este mes (Trakt)'],
+const HOME = [['cats', 'Categorías'], ['watching', 'Seguir viendo'], ['fresh', 'Episodios nuevos'], ['lista', 'Favoritos'], ['worlds', 'Universos'], ['top10', 'Top 10 de hoy'], ['similar', 'Porque viste…'], ['trec', 'Recomendadas para ti (Trakt)'], ['tmes', 'Más vistas este mes (Trakt)'],
   ['trend', 'Tendencias de la semana'], ['pmovie', 'Películas populares'], ['pseries', 'Series populares'], ['tmovie', 'Películas mejor valoradas'], ['tseries', 'Series mejor valoradas'], ['addons', 'Filas de tus addons']];
 const HOMEKID = [...HOME.filter(([id]) => ['cats', 'watching', 'fresh', 'lista', 'worlds', 'similar'].includes(id)), ['popular', 'Películas y series para tu edad']];
 const shows = id => store.pref('home.' + id, LISTS.includes(id) ? store.pref('home.popular', true) : true);
@@ -140,15 +141,17 @@ function freshShelf(mine) {
   const s = shelf('Episodios nuevos', []); s.hidden = true;
   tmdb.fresh(store.following(), store.opened).then(l => {
     if (mine !== turn || !l.length) return;
-    s.lastChild.replaceChildren(...l.map(t => { const c = card(t); c.href = titleHash(t, t.vid); c.setAttribute('aria-label', `${t.title}, ${t.label}, nuevo`); c.querySelector('b').append(h('small', { class: 'fresh' }, t.label + ' · Nuevo')); return c; }));
+    s.lastChild.replaceChildren(...l.map(t => { const c = card(t); c.href = titleHash(t, t.vid); c.setAttribute('aria-label', `${t.title}, ${t.label}, nuevo`); const n = c.querySelector('.name') || c.querySelector('b'); n.querySelector('small')?.remove(); n.classList.add('keep'); n.append(h('small', { class: 'fresh' }, t.label + ' · Nuevo')); return c; }));
     s.hidden = false; if (spotFor && document.activeElement?.closest('.shelf')) nav.on.focus(document.activeElement);
   }, () => {});
   return s;
 }
 
 // Una tarjeta por saga o estudio; dentro está todo lo suyo.
+const WORLDORDER = () => { const all = tmdb.worlds(), l = store.pref('world.order', '').split(',').map(id => all.find(w => w.id === id)).filter(Boolean); return [...l, ...all.filter(w => !l.includes(w))]; }, worldOn = id => store.pref('world.' + id, !tmdb.WORLDS.find(w => w.id === id)?.extra);
 function worldShelf(mine) {
-  const s = shelf('Universos', tmdb.worlds().map(w => {
+  const list = WORLDORDER().filter(w => worldOn(w.id)); if (!list.length) return null;
+  const s = shelf('Universos', list.map(w => {
     const art = h('span', { class: 'art' }, h('b', {}, w.name)), a = h('a', { class: 'card world', 'data-spot': true, href: '#/universo/' + w.id }, art);
     a.item = { title: w.name, overview: 'Películas y series de ' + w.name + '.', adLink: true };
     a.load = () => tmdb.worldArt(w.id).then(v => { if (!v || mine !== turn) return; const pic = image(v.thumb || v.background); if (pic) art.prepend(pic); a.item.background = v.background; if (spotFor === a.item) backdrop(v.background); }, () => {});
@@ -273,7 +276,7 @@ function onHold(el, fn, mouse) { // mouse: también vale mantener el botón del 
 
 function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
-  const b = h('button', { class: 'card', 'data-spot': true }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
+  const up = tall() && webUrl(x.poster), b = h('button', { class: up ? 'card tall' : 'card', 'aria-label': x.title, 'data-spot': true }, h('span', { class: 'art' }, up ? cover(x, true) : image(x.thumb || x.background || x.poster), up ? null : h('b', {}, x.title), bar(x)), up ? h('span', { class: 'name' }, x.title) : null);
   b.item = x;
   const s = h('div', { class: 'resume' }, b, h('small', { class: 'under' }, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')));
   function drop(said) {
@@ -449,18 +452,25 @@ const homeCats = () => { if (store.kid()) return tmdb.genres('movie'); const on 
 async function surprise(b) {
   b.disabled = true; try { const l = tidy(await tmdb.trending(['', 'movie', 'series'][Math.floor(Math.random() * 3)], 1 + Math.floor(Math.random() * 5))).filter(t => t.background), t = l[Math.floor(Math.random() * l.length)]; if (t) go(titleHash(t)); else toast('No ha salido nada. Prueba otra vez.'); } catch (e) { toast(e.message); } b.disabled = false;
 }
-const quick = () => [h('a', { href: '#/quevemos' }, icon('sliders'), '¿Qué vemos?'), h('button', { onclick: e => surprise(e.currentTarget) }, icon('dice'), 'Sorpréndeme')];
-function whatPage(mine) {
-  let type = 'movie', id = '', max = 0, page = 1, ask = 0; const out = h('div', { class: 'grid' }), kinds = h('div', { class: 'swatches' }), gens = h('div', { class: 'swatches' }), long = h('div', { class: 'swatches' });
-  const chips = (box, list, now, set) => box.replaceChildren(...list.map(([v, t]) => h('button', { 'aria-pressed': String(v === now()), onclick: () => { set(v); page = 1; draw(); [...box.children].find(b => b.textContent === t)?.focus({ preventScroll: true }); } }, t)));
-  function draw() {
-    chips(kinds, [['movie', 'Película'], ['series', 'Serie']], () => type, v => { type = v; id = ''; }); chips(gens, [['', 'Lo que sea'], ...tmdb.genres(type)], () => id, v => { id = v; });
-    chips(long, [[0, 'Da igual'], [95, 'Corta, hasta 1 h 35'], [125, 'Hasta 2 h 5']], () => max, v => { max = v; }); lengthBox.hidden = type !== 'movie'; find();
+// ---------- ¿Qué vemos?: filtros del buscador ----------
+const ERAS = [['', 'Cualquiera'], ['new', 'Últimos 2 años'], ['2010', '2010 en adelante'], ['90', '1990 – 2009'], ['old', 'Clásicos']], eraOf = k => { const y = new Date().getFullYear(); return { new: [y - 2, y], 2010: [2010, y], 90: [1990, 2009], old: [1900, 1989] }[k] || null; };
+function filterBox(mine, out, idea) {
+  const zero = { type: 'movie', id: '', max: 0, era: '', note: 0 }; let f = { ...zero }, on = false, page = 1, ask = 0; const box = h('section', { class: 'filters', 'aria-label': 'Filtros' }), groups = {};
+  const seg = (key, name, list, wide) => { const row = h('div', { class: 'seg' }); groups[key] = () => row.replaceChildren(...list().map(([v, t]) => h('button', { 'data-v': String(v), 'aria-pressed': String(on && f[key] === v), onclick: () => { if (key === 'type' && v !== f.type) f.id = ''; f[key] = v; on = true; page = 1; paint(); row.querySelector(`[data-v="${v}"]`)?.focus({ preventScroll: true }); find(); } }, t))); return h('div', { class: 'fgroup' + (wide ? ' all' : ''), role: 'group', 'aria-label': name }, h('h3', {}, name), row); };
+  const genres = () => store.kid() ? tmdb.genres(f.type) : tmdb.ALL[f.type];
+  const parts = [seg('type', 'Película o serie', () => [['movie', 'Películas'], ['series', 'Series']]), seg('max', 'Duración', () => [[0, 'Da igual'], [95, 'Hasta 1 h 35'], [125, 'Hasta 2 h 5']]), seg('note', 'Nota', () => [[0, 'Cualquiera'], [7, 'Más de 7'], [8, 'Más de 8']]), seg('era', 'Época', () => ERAS), seg('id', 'Género', () => [['', 'Todos'], ...genres()], true)];
+  const clear = h('button', { onclick: () => { f = { ...zero }; on = false; ask++; paint(); open.focus({ preventScroll: true }); idea(); } }, icon('close'), 'Quitar filtros'), luck = h('button', { class: 'main', onclick: e => lucky(e.currentTarget) }, icon('dice'), 'Sorpréndeme');
+  const open = h('button', { class: 'fopen', 'aria-expanded': 'false', onclick: () => open.setAttribute('aria-expanded', String(box.classList.toggle('open'))) }, icon('sliders'), 'Filtros', icon('next')), title = h('h2', {}, '¿Qué vemos?');
+  box.append(h('div', { class: 'fhead' }, title, open, h('span', { class: 'fbtns' }, clear, luck)), h('div', { class: 'fbody' }, parts, h('button', { class: 'main fsee', onclick: () => { box.classList.remove('open'); open.setAttribute('aria-expanded', 'false'); if (!on) { on = true; paint(); find(); } scrollTo({ top: 0 }); open.focus({ preventScroll: true }); } }, 'Ver resultados')));
+  function paint() { for (const k in groups) groups[k](); parts[4].style.setProperty('--n', Math.ceil((genres().length + 1) / 2)); parts[1].hidden = f.type !== 'movie'; clear.hidden = !on; box.classList.toggle('used', on); }
+  const pick = n => tmdb.pickSome(f.type, f.id, f.max, n, { era: eraOf(f.era), note: f.note });
+  async function lucky(b) { if (!on) return surprise(b); b.disabled = true; try { let l = tidy(await pick(1 + Math.floor(Math.random() * 3))); if (!l.length) l = tidy(await pick(1)); const t = l[Math.floor(Math.random() * l.length)]; if (t) go(titleHash(t)); else toast('No hay nada con esos filtros.'); } catch (e) { toast(e.message); } b.disabled = false; }
+  async function find() {
+    const me = ++ask, live = () => me === ask && mine === turn; box.start(); const grid = h('div', { class: 'grid' }), more = h('button', { onclick: () => add() }, 'Ver más'); out.replaceChildren(busy('Buscando…'));
+    async function add() { more.disabled = true; try { const l = await pick(page++); if (!live()) return; if (page === 2) out.replaceChildren(grid, h('div', {}, more)); grid.append(...tidy(l).map(t => card(t))); if (l.last || !l.length) more.remove(); if (!grid.children.length) out.replaceChildren(busy('No hay nada con esos filtros. Quita alguno.')); } catch (e) { if (live()) { page--; page === 1 ? out.replaceChildren(busy(e.message)) : toast(e.message); } } more.disabled = false; }
+    await add();
   }
-  async function find() { const me = ++ask; out.replaceChildren(busy('Buscando…')); try { const l = tidy(await tmdb.pickSome(type, id, max, page)); if (me !== ask || mine !== turn) return; out.replaceChildren(...(l.length ? l.map(card) : [busy('No hay nada con eso. Cambia algo.')])); } catch (e) { if (me === ask && mine === turn) out.replaceChildren(busy(e.message)); } }
-  const lengthBox = h('section', { class: 'stack' }, h('h2', {}, '¿Cuánto tiempo tenéis?'), long);
-  view.replaceChildren(h('h1', {}, '¿Qué vemos?'), h('section', { class: 'stack' }, h('h2', {}, '¿Película o serie?'), kinds), h('section', { class: 'stack' }, h('h2', {}, '¿De qué tipo?'), gens), lengthBox, h('div', { class: 'actions' }, h('button', { class: 'main', onclick: () => { page = page % 5 + 1; find(); } }, icon('restart'), 'Otra tanda')), out); draw();
-  if (tv) kinds.firstChild.focus({ preventScroll: true });
+  box.stop = () => { ask++; if (on) { on = false; f = { ...zero }; paint(); } }; box.start = () => {}; paint(); return box;
 }
 async function personPage(mine, id) {
   view.replaceChildren(busy('Cargando…')); const p = await tmdb.person(id); if (mine !== turn) return;
@@ -475,23 +485,24 @@ function heroLoad(type) {
   if (src === 'cat' && !store.kid()) return async () => { const on = store.pref('hero.cats', '').split('|'), rows = ext.rows().filter(r => on.includes(r[2])).slice(0, 2); if (!rows.length) return tmdb.trending(type); const ls = await Promise.all(rows.map(r => r[1](1).catch(() => []))), mix = []; for (let i = 0; i < 6; i++) for (const l of ls) if (l[i]) mix.push(l[i]); return full(mix.slice(0, 8)); };
   return () => tmdb.trending(type);
 }
-const ranked = (t, up, i) => { const c = card(t, up); c.classList.add('ranked'); c.prepend(h('span', { class: 'num', 'aria-hidden': 'true' }, i + 1)); return c; };
+const ranked = (t, up, i) => { const c = card(t, up); c.classList.add('ranked'); c.querySelector('.art').append(h('span', { class: 'num', 'aria-hidden': 'true' }, i + 1)); return c; };
 function browse(mine, type) {
   const on = !!store.secret('tmdb'), kid = store.kid(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...(kid ? [] : ext.rows(type))], kind = store.pref('home.kind', false);
   const addonRow = ([n, f, , k]) => lazyShelf(kind && k ? n + ' · ' + k : n, f, mine), heroOn = on && (type || heroFrom() !== 'off');
   const extra = [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')], base = on && !type ? tmdb.rows('', store.lastSeen()) : [];
   const make = {
-    cats: () => on && cats('movie', homeCats(), [...quick(), ...(tv ? [] : extra)]), watching: () => { const l = store.watching(); return l.length && resumeShelf(l); }, fresh: () => on && freshShelf(mine), worlds: () => on && worldShelf(mine),
-    lista: () => { const l = store.myList(); return l.length && shelf('Favoritos', l.slice(0, 40).map(t => card(t))); }, top10: () => on && lazyShelf('Top 10 de hoy', () => tmdb.top10(), mine, false, ranked),
+    cats: () => on && cats('movie', homeCats(), tv ? [] : extra), watching: () => { const l = store.watching(); return l.length && resumeShelf(l); }, fresh: () => on && freshShelf(mine), worlds: () => on && worldShelf(mine),
+    lista: () => { const l = store.myList(); return l.length && shelf('Favoritos', l.slice(0, 40).map(t => card(t))); }, top10: () => on && lazyShelf('Top 10 de hoy', async () => tidy(await tmdb.trending('', 1, 'day')).slice(0, 10), mine, false, ranked),
     similar: () => base.filter(([n]) => n.startsWith('Porque viste')).map(([n, f]) => lazyShelf(n, f, mine)), popular: () => base.filter(([n]) => !n.startsWith('Porque viste')).map(([n, f]) => lazyShelf(n, f, mine)),
     trec: () => on && trakt.linked() && lazyShelf('Recomendadas para ti', () => trakt.forYou(), mine), tmes: () => on && trakt.ready() && lazyShelf('Más vistas este mes', () => trakt.month(), mine),
     addons: () => ext.rows().map(addonRow), ...Object.fromEntries(LISTS.map(id => [id, () => base.filter(r => r[2] === id).map(([n, f]) => lazyShelf(n, f, mine))])),
   };
+  const beside = !type && !tv && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) make.worlds = () => null;
   const body = type ? [on && !tv && cats(type, tmdb.genres(type)), ...(on ? tmdb.rows(type) : []).map(([n, f]) => lazyShelf(n, f, mine)), ...(kid ? [] : ext.rows(type).map(addonRow)), on && tv && cats(type, tmdb.genres(type))] : homeRows().filter(([id]) => shows(id)).map(([id]) => make[id]());
   const rows = body.flat().filter(Boolean);
   view.classList.add('rows');
   view.replaceChildren(...[
-    heroOn && hero(heroLoad(type), mine, type), ...rows,
+    heroOn && (beside ? h('div', { class: 'beside' }, hero(heroLoad(type), mine, type), beside) : hero(heroLoad(type), mine, type)), ...rows,
     all.length && !rows.length && !heroOn && note('Inicio está vacío', 'Has ocultado todas sus filas. Puedes volver a mostrarlas en Ajustes.', link('#/ajustes/inicio', 'Elegir qué se ve', 'main')),
     !all.length && kid && note('Falta conectar TMDB', 'El perfil infantil lo necesita para saber la edad de cada título. Conéctalo desde un perfil normal, en Ajustes.', h('button', { class: 'main', onclick: () => who(true) }, 'Cambiar de perfil')),
     !all.length && !kid && note('Todo listo para zarpar', 'Conecta TMDB para ver el catálogo, tu cuenta de AllDebrid para ver tus archivos, o añade los addons que quieras.', link(tv ? '#/movil' : hand ? '#/ajustes/conectores' : '#/ajustes', tv ? 'Configurar con el móvil' : hand ? 'Conectar mis cuentas' : 'Abrir Ajustes', 'main')),
@@ -514,24 +525,24 @@ async function genrePage(mine, type, id, name) {
 
 // Buscar sin escribir nada: recomendaciones según lo visto y tus favoritos, y tendencias.
 function ideas(mine, out) {
-  if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine, true)));
+  if (!store.secret('tmdb')) return store.kid() || out.append(...ext.rows().slice(0, 4).map(([n, f]) => lazyShelf(n, f, mine)));
   const seen = store.lastSeen(), fav = store.myList().find(x => String(x.id).startsWith('tmdb:') && x.id !== seen?.id);
-  out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine, true), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine, true),
-    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine, true), lazyShelf('Series del momento', () => tmdb.trending('series'), mine, true)].filter(Boolean));
+  out.append(...[seen && shows('similar') && lazyShelf('Porque viste ' + seen.title, () => tmdb.similar(seen), mine), fav && shows('similar') && lazyShelf('Porque te gusta ' + fav.title, () => tmdb.similar(fav), mine),
+    lazyShelf('Películas del momento', () => tmdb.trending('movie'), mine), lazyShelf('Series del momento', () => tmdb.trending('series'), mine)].filter(Boolean));
 }
 
 // Resultados: carátulas hacia abajo que ocupan todo el ancho; en el móvil, dos por fila.
 function found(name, items) {
-  const s = shelf(name, items.map(t => { const c = card(t, true); c.append(h('span', { class: 'name' }, t.title, t.year ? h('small', {}, t.year) : null)); return c; }));
+  const s = shelf(name, items.map(t => { const c = card(t, true); if (!c.querySelector('.name')) c.append(nameOf(t)); return c; }));
   s.classList.add('found'); return s;
 }
 function search(mine, q = '') {
   const out = h('div', { class: 'stack' }); let timer, ask = 0, shown = null, whole = false;
   // Mientras se escribe solo se pregunta a TMDB. A los addons, al pulsar Buscar: así no se les satura.
   async function run(text, all) {
-    const me = ++ask, live = () => me === ask && mine === turn; clearTimeout(timer); top.classList.toggle('asked', !!text);
+    const me = ++ask, live = () => me === ask && mine === turn; clearTimeout(timer); page.classList.toggle('asked', !!text); if (text) filters?.stop();
     const hash = '#/buscar' + (text ? '/' + enc(text) : ''); if (mine === turn && location.hash !== hash) { history.replaceState(history.state, '', hash); if (here) here.hash = hash; }
-    if (!text) { shown = ''; out.replaceChildren(); return ideas(mine, out); }
+    if (!text) { shown = ''; filters?.stop(); out.replaceChildren(); return ideas(mine, out); }
     if (text === shown && (whole || !all)) return;
     const on = store.secret('tmdb'), addons = store.kid() ? [] : ext.searchRows(text), rows = [...(on ? [['Resultados', () => tmdb.search(text, all)]] : []), ...(all || !on ? addons : [])];
     if (!rows.length) return out.replaceChildren(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
@@ -546,8 +557,11 @@ function search(mine, q = '') {
     await Promise.all(rows.map(([n, f], i) => f().then(l => { got[i] = l.slice(0, 60); }, e => { if (live()) { errors.push(`${n}: ${e.message}`); shown = null; } }).finally(() => { left--; draw(); })));
   }
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
-  const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')), store.secret('tmdb') ? cats('movie', tmdb.genres('movie')) : null);
-  view.replaceChildren(top, out);
+  const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')));
+  const filters = store.secret('tmdb') ? filterBox(mine, out, () => run('')) : null, page = h('div', { class: 'stack' }, top, filters, out);
+  // Al filtrar se deja de buscar por nombre: lo pendiente no debe tapar los resultados.
+  if (filters) filters.start = () => { ask++; clearTimeout(timer); shown = null; input.value = ''; };
+  view.replaceChildren(page);
   if (!q && !tv && innerWidth > 900) input.focus({ preventScroll: true });
   return run(q, true);
 }
@@ -1027,6 +1041,7 @@ function sorter(from, title, text, rows, orderKey, prefix, isOn, reset) {
   };
   draw(); drawer(from, title, text, box, h('button', { onclick: () => { reset(); fresh2(); draw(); box.querySelector('button').focus(); } }, 'Como al principio'));
 }
+const look3 = k => h('span', { class: 'mock home ' + k }, h('span', {}, h('i', {}), k === 'u' ? h('em', {}, Array.from({ length: 6 }, () => h('b', {}))) : null), h('span', {}, Array.from({ length: 6 }, () => h('b', {}))));
 // Miniatura de cada tema.
 const mock = id => h('span', { class: 'mock ' + id }, h('i', {}), h('span', {}, Array.from({ length: id === 'clasico' ? 4 : 6 }, () => h('b', {}))));
 // Icono de la aplicación: en el PC cambia el de la ventana; en el iPhone, el que se pone al añadir Nemo a la pantalla de inicio.
@@ -1109,7 +1124,7 @@ function settings(mine, part) {
     const show = () => prev.replaceChildren(...[0, 1].map(() => h('span', { class: tall() ? 'card tall' : 'card' }, h('span', { class: 'art' }, tall() ? null : h('b', {}, t.title), h('span', { class: 'flags' }, icon('hearted')))))); show();
     const url = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://…/{type}/{id}.jpg', value: store.pref('card.url', ''), 'aria-label': 'Dirección de los pósters', autocomplete: 'off', spellcheck: 'false' });
     drawer(b, 'Pósters', '', [prev, h('div', { class: 'dsub' }, h('h3', {}, 'Ancho'), mini('card.w', 1, WIDTHS)), h('div', { class: 'dsub' }, h('h3', {}, 'Esquinas'), mini('card.r', 16, RADII)), h('div', { class: 'dsub' }, h('h3', {}, 'Forma'), mini('card.shape', 'tema', [['tema', 'La del tema'], ['horizontal', 'Horizontal'], ['vertical', 'Vertical']])),
-      lines(sw('card.labels', 'Título en las horizontales', '', true, { after: show }), sw('card.logo', 'Logotipo en las horizontales', 'En vez del título escrito', false), sw('card.fav', 'Marcar las favoritas', 'Un corazón en la carátula', true, { after: show }), sw('card.depth', 'Efecto de profundidad', 'Borde iluminado y un brillo suave', false, { after: show })),
+      lines(sw('card.labels', 'Título de cada carátula', 'Encima en las horizontales y debajo en las verticales. Los universos siempre lo llevan', true, { after: show }), sw('card.logo', 'Logotipo en las horizontales', 'En vez del título escrito', false), sw('card.fav', 'Marcar las favoritas', 'Un corazón en la carátula', true, { after: show }), sw('card.depth', 'Efecto de profundidad', 'Borde iluminado y un brillo suave', false, { after: show })),
       kid ? null : h('div', { class: 'dsub' }, h('h3', {}, 'Pósters de otro servicio'), h('p', {}, 'Para las verticales. {id} es el número de TMDB; también valen {id_type} y {type}. Si falla, sale el de siempre.'), h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = url.value.trim(); if (v && (!webUrl(v) || !v.includes('{id}'))) return toast('Tiene que ser una dirección https con {id}.'); store.setPref('card.url', v); fresh2(); toast(v ? 'Guardado.' : 'Quitado.'); } }, url, h('button', { class: 'main' }, 'Guardar')))],
       h('button', { onclick: () => { for (const k of ['card.w', 'card.r', 'card.shape', 'card.labels', 'card.logo', 'card.fav', 'card.depth']) store.setPref(k, undefined); fresh2(); b.paint(); closeMenu(); } }, 'Como al principio'));
   });
@@ -1125,13 +1140,15 @@ function settings(mine, part) {
       choose('look', 'Tema de la app', 'Se ve al momento en toda la app. Clásico lleva carátulas verticales. El color sigue siendo el de tu perfil.', LOOKS.map(([id, n]) => [id, n, '', mock(id)]), 'nemo'),
       lin('Color', 'Colores listos, paleta y ajuste exacto.', () => THEMES.find(x => x[0] === store.pref('theme', ''))?.[1] || store.pref('theme', ''), b => { const box = drawer(b, 'Color', '', colorPicker()); popup.done = () => b.paint(); box.classList.add('wider'); }),
       sizeRow, posterRow(),
+      tv ? null : [choose('hero.size', 'Tamaño de la portada', 'Lo alta que es la imagen grande que va pasando en Inicio.', [['', 'Grande', '', look3('g')], ['media', 'Mediana', '', look3('m')], ['baja', 'Pequeña', '', look3('p')]], ''),
+        phoneWide ? choose('hero.side', 'Al lado de la portada', 'La portada se estrecha y deja sitio a la derecha.', [['', 'Nada', 'Ocupa todo el ancho', look3('m')], ['universos', 'Universos', 'Los que elijas en Inicio › Universos', look3('u')]], '') : null],
       choose('bg.home', 'Fondo de Inicio', 'Cómo se mezcla la portada con el resto de la pantalla.', FONDOS, 'normal'), choose('bg.page', 'Fondo de las fichas', 'Cómo se ve la imagen detrás de cada título.', FONDOS, 'normal'),
       phoneWide ? [choose('bar.pos', 'Menú', 'Arriba o en un lateral, solo en pantallas anchas.', [['arriba', 'Arriba'], ['lado', 'En el lateral']], 'arriba'), choose('bar.style', 'Estilo del menú', 'Con nombres, solo con iconos o que se encoja solo.', [['abierta', 'Siempre con nombres'], ['compacta', 'Solo iconos'], ['adaptable', 'Adaptable', 'Se encoge al bajar; en el lateral, se abre al acercar el ratón']], 'abierta')] : null,
       kid ? null : sw('tab.alldebrid', 'AllDebrid en el menú', 'Si lo quitas, tus archivos siguen en Ajustes › Cuentas y claves.', true),
       phoneWide ? [sw('hover.on', 'Vista previa al pasar el ratón', 'Una ficha más grande al dejar el ratón sobre una carátula.', false), choose('hover.wait', 'Espera de la vista previa', 'Cuánto hay que dejar el ratón encima.', [[.5, 'Medio segundo'], [1, '1 segundo'], [2, '2 segundos'], [3, '3 segundos']], 1),
         kid ? null : [sw('hover.trailer', 'Tráiler en la vista previa', 'Si hay uno disponible.', false), sw('hover.sound', 'Tráiler con sonido', 'Apagado, suena en silencio.', false), choose('hover.from', 'Dónde empieza el tráiler', 'Para saltarse los rótulos del principio.', [[0, 'Desde el principio'], [5, 'A los 5 segundos'], [10, 'A los 10 segundos'], [20, 'A los 20 segundos'], [30, 'A los 30 segundos']], 0)]] : null,
       tv ? null : lin('Icono de la app', native?.desk ? 'El de la ventana de Nemo.' : hand ? 'En el móvil Android se queda el original.' : 'El que se pone al añadir Nemo a la pantalla de inicio.', () => ICONSET.find(x => x[0] === store.shared('icon', ''))?.[1], b => drawer(b, 'Icono de la app', hand ? 'Android no deja cambiarlo sin perder el acceso directo: aquí solo cambia dentro de la app.' : native?.desk ? 'Cambia el de la ventana y la barra de tareas mientras está abierto.' : 'En el iPhone, elígelo y después vuelve a añadir Nemo a la pantalla de inicio.', h('div', { class: 'iconset' }, ICONSET.map(([id, n]) => h('button', { 'aria-pressed': String(store.shared('icon', '') === id), onclick: e => { store.setShared('icon', id); appIcon(); b.paint(); [...e.currentTarget.parentElement.children].forEach(x => x.setAttribute('aria-pressed', String(x === e.currentTarget))); } }, h('img', { src: iconFile(id), alt: '' }), n))))))],
-    inicio: ['Inicio', () => lines(portada(), lin('Filas del Inicio', 'Enciende, apaga y ordena las filas de este perfil.', null, b => sorter(b, 'Filas del Inicio', 'Las flechas suben o bajan cada fila.', homeRows, 'home.order', 'home.', shows, () => { for (const [id] of [...HOME, ...HOMEKID]) store.setPref('home.' + id, undefined); store.setPref('home.order', ''); })), kid || !hasKeys ? null : genresRow(),
+    inicio: ['Inicio', () => lines(portada(), lin('Filas del Inicio', 'Enciende, apaga y ordena las filas de este perfil.', null, b => sorter(b, 'Filas del Inicio', 'Las flechas suben o bajan cada fila.', homeRows, 'home.order', 'home.', shows, () => { for (const [id] of [...HOME, ...HOMEKID]) store.setPref('home.' + id, undefined); store.setPref('home.order', ''); })), !hasKeys ? null : lin('Universos', 'Cuáles salen y en qué orden: Marvel, Star Wars, Pixar…', () => { const l = WORLDORDER(); return l.filter(w => worldOn(w.id)).length + ' de ' + l.length; }, b => { sorter(b, 'Universos', 'Enciende los que quieras ver. Las flechas cambian el orden.', () => WORLDORDER().map(w => [w.id, w.name]), 'world.order', 'world.', worldOn, () => { for (const w of tmdb.WORLDS) store.setPref('world.' + w.id, undefined); store.setPref('world.order', ''); }); popup.done = () => b.paint(); }), kid || !hasKeys ? null : genresRow(),
       sw('home.endless', 'Catálogo infinito', 'Las filas siguen cargando títulos al llegar al final.', false), sw('home.out', 'Solo lo ya estrenado', 'Oculta películas y series que aún no han salido.', false), kid ? null : [sw('home.kind', 'Tipo en las filas de addons', 'Pone «Películas» o «Series» junto al nombre.', false), sw('onlyPlayable', 'Ocultar películas sin fuentes', 'Si abres una y ningún addon tiene nada, deja de salir durante 12 horas.', true)], tv || kid ? null : sw('hero.trailer', 'Tráiler en la portada', 'Sin sonido, si hay uno disponible.', false))],
     ficha: ['Ficha', () => lines(lin('Apartados de la ficha', 'Reparto, tráileres, detalles, colección…', null, b => sorter(b, 'Apartados de la ficha', 'Las flechas suben o bajan cada apartado.', () => ordered(kid ? PARTS.filter(x => !['trailers', 'comentarios'].includes(x[0])) : PARTS, 'page.order'), 'page.order', 'page.', id => store.pref('page.' + id, true), () => { for (const [id] of PARTS) store.setPref('page.' + id, undefined); store.setPref('page.order', ''); })),
       sw('page.tabs', 'Apartados en pestañas', 'Una fila de botones para pasar de uno a otro.', false), sw('page.rate', 'Nota de los títulos', 'La de TMDB.', true), choose('page.eprate', 'Nota de los episodios', 'La de TMDB.', [['ver', 'Mostrar'], ['vistos', 'Solo en los vistos'], ['no', 'Ocultar']], 'ver'),
@@ -1298,7 +1315,7 @@ function route() {
   if (!['', 't', 'series', 'peliculas'].includes(p)) paper('');
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: whatPage, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 globalThis.__back = () => { const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
