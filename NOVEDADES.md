@@ -1,1 +1,3 @@
-- Temporadas: la lista se desplaza con el mando y siempre se ve la que estás eligiendo.
+- Menú en las carátulas: mantén OK en la tele, el dedo en el móvil o clic derecho en el PC. Puedes añadir a favoritos, marcar como vista, seguir viendo, ver el tráiler o quitar de Inicio.
+- En el PC también sale un botón ⋯ al pasar el ratón por encima.
+- Las carátulas llevan un corazón si son favoritas y un ✓ si ya has visto la película.

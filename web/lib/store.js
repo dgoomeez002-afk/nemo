@@ -131,6 +131,7 @@ export function saveProgress(key, info, pos, dur) {
   const all = read(own('progress'), {});
   all[key] = { ...info, key, pos, dur, done: pos / dur > 0.93, at: Date.now() };
   if (all[key].done && info?.type === 'series') setSeen(info.id, [key], true, false);
+  if (all[key].done && info?.type === 'movie' && info.id) setSeen(info.id, [info.id], true, false);
   const keep = Object.values(all).sort((a, b) => b.at - a.at).slice(0, 400);
   write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x])));
 }
@@ -141,6 +142,18 @@ export function setSeen(id, vids, on, clear = true) {
   const all = read(own('seen'), {}), m = all[id] ||= {}; for (const v of vids) m[v] = on ? 1 : 0; write(own('seen'), all);
   if (clear) { const p = read(own('progress'), {}); for (const v of vids) delete p[v]; write(own('progress'), p); } // deja de salir en Seguir viendo
 }
+// Favoritos y películas vistas, para las marcas de las carátulas. Se recalcula solo si algo ha cambiado: hay cientos de carátulas.
+function seenMovies() { // las marcadas, y las que se han visto enteras salvo que se hayan desmarcado
+  const m = read(own('seen'), {}), done = recent().filter(x => x.type === 'movie' && x.done && x.id && m[x.id]?.[x.id] !== 0).map(x => x.id);
+  return new Set([...done, ...Object.entries(m).filter(([k, v]) => v[k]).map(([k]) => k)]);
+}
+let flagsOf = [], flagSet = null;
+export function flags() {
+  const now = [own('list'), ...['list', 'seen', 'progress'].map(n => { try { return localStorage.getItem(own(n)) || ''; } catch { return ''; } })];
+  if (!flagSet || now.some((x, i) => x !== flagsOf[i])) { flagsOf = now; flagSet = { fav: new Set(myList().map(x => x.id)), seen: seenMovies() }; }
+  return flagSet;
+}
+export const resumeOf = id => recent().find(x => x.id === id && !x.done && !x.hidden && x.hash);
 export function dropProgress(key) { const a = read(own('progress'), {}); delete a[key]; write(own('progress'), a); }
 // Sale de Inicio pero conserva el punto; al volver a verlo se guarda de nuevo sin la marca.
 export function hideProgress(key) { const a = read(own('progress'), {}); if (a[key]) a[key].hidden = true; write(own('progress'), a); }

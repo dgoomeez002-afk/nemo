@@ -33,7 +33,42 @@ const logo = m => webUrl(m.logo) ? h('img', { class: 'logo', src: m.logo, alt: m
 function card(t, tall) {
   tall = tall === true && t.poster;
   const a = h('a', { class: tall ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, image(tall ? t.poster : t.thumb || t.background || t.poster), tall ? null : h('b', {}, t.title)));
-  a.item = t; return a;
+  a.item = t; return withMenu(a);
+}
+// ---------- menú de una carátula: mantener OK o el dedo, clic derecho o el botón ⋯ ----------
+function marks(el) { // corazón si es favorita, ✓ si la película ya se ha visto
+  const { fav, seen } = store.flags(), id = el.item.id, on = [fav.has(id) && 'hearted', el.item.type === 'movie' && seen.has(id) && 'check'].filter(Boolean), k = on.join(), old = el.querySelector('.flags');
+  if ((old?.dataset.k || '') === k) return; old?.remove(); if (k) el.querySelector('.art')?.append(h('span', { class: 'flags', 'data-k': k }, on.map(icon)));
+}
+const remark = () => { for (const c of view.querySelectorAll('.card')) if (c.menu) marks(c); };
+function withMenu(el, drop) {
+  el.menu = true; marks(el); el.setAttribute('aria-description', 'Mantén pulsado para ver más opciones');
+  onHold(el, at => titleMenu(el, at, drop), true);
+  if (!tv) el.append(h('span', { class: 'more', title: 'Más opciones', onclick: e => { e.preventDefault(); e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); titleMenu(el, { x: r.left, y: r.bottom + 4 }, drop); } }, icon('more')));
+  return el;
+}
+function setFav(t) { const on = store.toggleList(plain(t)); for (const [k, v] of kept) if (v.page === 'lista') kept.delete(k); toast(on ? 'Añadida a favoritos.' : 'Quitada de favoritos.'); return on; }
+function titleMenu(el, at, drop) {
+  const t = el.item, born = Date.now(), half = t.key ? t : store.resumeOf(t.id), ep = /^T\d+ E\d+/.exec(half?.sub || '')?.[0], fav = store.inList(t.id), movie = t.type === 'movie' && !t.adLink, seen = movie && store.flags().seen.has(t.id), page = titleHash(t);
+  const act = (face, name, fn, back) => h('button', { onclick: () => { if (Date.now() - born < 250) return; closeMenu(back); fn(); } }, icon(face), name);
+  const last = act('close', 'Cancelar', () => {}, true), rows = [
+    half ? act('play', ep ? 'Seguir con ' + ep : 'Seguir viendo', () => t.adLink || t.key ? el.click() : go(half.hash)) : null,
+    t.adLink ? null : act('info', 'Ver ficha', () => go(page)),
+    t.adLink ? null : act(fav ? 'hearted' : 'heart', fav ? 'Quitar de favoritos' : 'Añadir a favoritos', () => {
+      setFav(t); remark(); if (!fav || here.page !== 'lista') return;
+      const next = el.nextElementSibling || el.previousElementSibling; el.remove(); next ? next.focus() : route(); // en Favoritos, desaparece de la lista
+    }, true),
+    movie ? act(seen ? 'restart' : 'check', seen ? 'Marcar como no vista' : 'Marcar como vista', () => { store.setSeen(t.id, [t.id], !seen, false); if (!seen && half) { store.dropProgress(half.key); if (drop) return drop('Marcada como vista.'); } remark(); toast(seen ? 'Marcada como no vista.' : 'Marcada como vista.'); }, true) : null,
+    half && movie ? act('restart', 'Ver desde el principio', () => { store.dropProgress(half.key); go(half.hash); }) : null,
+    drop ? act('close', 'Quitar de Inicio', () => drop()) : null].filter(Boolean);
+  openMenu(el, t.title, '', []);
+  const box = popup.box, acts = h('div', { class: 'acts' }, rows, last), poster = image(t.poster || t.thumb || t.background, 'mini-poster'); box.classList.add('tmenu');
+  box.firstChild.replaceChildren(h('div', { class: 'thead' }, poster || '', h('div', {}, h('h2', {}, t.title), h('p', {}, [t.type === 'series' ? 'Serie' : movie ? 'Película' : '', t.year || half?.year].filter(Boolean).join(' · ')))), acts);
+  // Con ratón se abre donde está el puntero, sin salirse de la pantalla aunque luego crezca.
+  const place = () => { const p = box.firstChild, z = p.getBoundingClientRect(), k = z.width / p.offsetWidth || 1; p.style.left = Math.max(12, Math.min(at.x, innerWidth - z.width - 12)) / k + 'px'; p.style.top = Math.max(12, Math.min(at.y, innerHeight - z.height - 12)) / k + 'px'; };
+  const free = at && !tv && innerWidth > 900; if (free) { box.classList.add('at'); place(); }
+  rows[0].focus({ preventScroll: true });
+  if (!store.kid() && store.secret('tmdb') && String(t.id).startsWith('tmdb:')) tmdb.meta(t.type, t.id).then(m => { if (!m?.trailer || popup?.box !== box) return; last.before(h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + enc(m.trailer), target: '_blank', rel: 'noopener noreferrer', onclick: () => closeMenu() }, icon('film'), 'Ver tráiler')); if (free) place(); }, () => {});
 }
 // Con ratón, cada fila lleva una flecha a cada lado; también se puede arrastrar. Las teclas no pasan por ellas.
 function arrows(row) {
@@ -106,6 +141,7 @@ async function worldPage(mine, id) {
 // Menú de un título: se abre manteniendo OK o el dedo encima, o con el botón derecho.
 let popup = null, enter = false;
 addEventListener('keydown', e => { if (e.key === 'Enter') enter = true; }, true); addEventListener('keyup', e => { if (e.key === 'Enter') enter = false; }, true);
+let pressing = false; addEventListener('pointerdown', () => { pressing = true; }, true); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { pressing = false; }, true);
 function closeMenu(refocus = true) { if (!popup) return false; const { box, from, done } = popup; popup = null; box.remove(); done?.(); if (refocus && from.isConnected) from.focus({ preventScroll: true }); return true; }
 function openMenu(from, title, text, actions) {
   closeMenu(false);
@@ -114,6 +150,9 @@ function openMenu(from, title, text, actions) {
     h('div', {}, h('h2', {}, title), text ? h('p', {}, text) : null, actions.map(([name, fn], i) => h('button', { class: i ? null : 'main', onclick: () => { if (Date.now() - born < 250) return; closeMenu(!fn); fn?.(); } }, name))));
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.repeat || held)) e.preventDefault(); }, true);
   box.addEventListener('keyup', () => { held = false; }, true);
+  // Abierto con el dedo o el ratón aún apretados: al soltar no debe elegir lo que haya debajo; hace falta otro toque.
+  let armed = !pressing; box.addEventListener('pointerdown', () => { armed = true; }, true);
+  box.addEventListener('click', e => { if (!armed && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   popup = { box, from }; document.body.append(box); box.querySelector('button')?.focus();
 }
 // Teclado de 4 cifras. ask(pin) devuelve el texto del error, o nada si vale. Resuelve con el PIN, o null si se cancela.
@@ -192,33 +231,33 @@ function enterAs(id) {
   if (started && location.hash.replace(/^#\/?/, '')) go('#/'); else route();
 }
 
-function onHold(el, fn) {
+function onHold(el, fn, mouse) { // mouse: también vale mantener el botón del ratón
   let timer, since = 0, done = false, x = 0, y = 0;
-  const stop = () => { clearTimeout(timer); timer = 0; }, fire = () => { stop(); if (done) return; done = true; fn(); };
+  const stop = () => { clearTimeout(timer); timer = 0; }, fire = at => { stop(); if (done) return; done = true; fn(at); };
   el.addEventListener('keydown', e => { if (e.key !== 'Enter') return stop(); e.preventDefault(); // Algunas teles repiten la tecla sin marcarla como repetida.
-    if (e.repeat || (timer && Date.now() - since > 250)) { if (timer) fire(); return; } done = false; stop(); since = Date.now(); timer = setTimeout(fire, 550); });
+    if (e.repeat || (timer && Date.now() - since > 250)) { if (timer) fire(); return; } done = false; stop(); since = Date.now(); timer = setTimeout(() => fire(), 550); });
   el.addEventListener('keyup', e => { if (e.key === 'Enter' && timer) { stop(); el.click(); } });
   el.addEventListener('blur', stop);
-  el.addEventListener('pointerdown', e => { done = false; if (e.pointerType === 'mouse') return; x = e.clientX; y = e.clientY; stop(); timer = setTimeout(fire, 550); });
-  el.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  el.addEventListener('pointerdown', e => { done = false; if (e.pointerType === 'mouse' && (!mouse || e.button) || e.target.closest('.more')) return; x = e.clientX; y = e.clientY; stop(); timer = setTimeout(() => fire(e.pointerType === 'mouse' ? { x, y } : null), 550); });
+  el.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 6) stop(); });
   for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, stop);
-  el.addEventListener('contextmenu', e => { e.preventDefault(); fire(); done = false; });
+  el.addEventListener('contextmenu', e => { e.preventDefault(); const mouse = e.button === 2 && e.pointerType !== 'touch'; fire(mouse ? { x: e.clientX, y: e.clientY } : null); if (mouse) done = false; });
   el.addEventListener('click', e => { if (done) { done = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 }
 
 function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
-  const b = h('button', { class: 'card', 'data-spot': true, 'aria-description': 'Mantén pulsado para quitarlo de Inicio' }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
+  const b = h('button', { class: 'card', 'data-spot': true }, h('span', { class: 'art' }, image(x.thumb || x.background || x.poster), h('b', {}, x.title), bar(x)));
   b.item = x;
   const s = h('div', { class: 'resume' }, b, h('small', { class: 'under' }, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')));
-  function drop() {
+  function drop(said) {
     const row = s.closest('.shelf'), near = (s.nextElementSibling || s.previousElementSibling)?.querySelector('.card'), other = near || row?.nextElementSibling?.querySelector('.card') || view.querySelector('.hero a') || document.querySelector('#nav [aria-current]');
     store.hideProgress(x.key); s.remove(); if (!near) row?.remove(); else if (row.last === b) row.last = near;
-    other?.focus({ preventScroll: true }); if (tv && other) nav.on.focus(other); toast('Quitado de Inicio.');
+    other?.focus({ preventScroll: true }); if (tv && other) nav.on.focus(other); toast(typeof said === 'string' ? said : 'Quitado de Inicio.');
   }
   // tabindex -1: las flechas nunca pasan por esta equis, solo se usa con el ratón o el dedo.
   if (!tv) s.append(h('button', { class: 'drop', tabindex: '-1', 'aria-label': 'Quitar ' + x.title + ' de Inicio', title: 'Quitar de Inicio', onclick: drop }, '✕'));
-  onHold(b, () => openMenu(b, x.title, 'Si lo quitas de Inicio, conserva el punto por el que ibas y vuelve a salir cuando lo sigas viendo.', [['Quitar de Inicio', drop], ['Cancelar', null]]));
+  withMenu(b, drop);
   b.addEventListener('click', () => x.adLink ? playFile({ name: x.title, link: x.adLink }) : go(x.hash));
   return s;
 }
@@ -264,7 +303,7 @@ nav.on.focus = el => {
   document.body.classList.add('spotting');
   if (!t || t === spotFor) return true;
   spotFor = t; clearTimeout(spotTimer);
-  const draw = m => spot.replaceChildren(h('h2', {}, logo(m)), t.adLink ? '' : facts(m), h('p', { class: 'plot' }, m.overview), t.key ? h('p', { class: 'fine' }, `Mantén pulsado ${tv ? 'OK' : 'Intro'} para quitarlo de Inicio`) : '');
+  const draw = m => spot.replaceChildren(h('h2', {}, logo(m)), t.adLink ? '' : facts(m), h('p', { class: 'plot' }, m.overview), el.menu ? h('p', { class: 'fine' }, `Mantén pulsado ${tv ? 'OK' : 'Intro'} para más opciones`) : '');
   // Pasando deprisa solo cambia el nombre; el logotipo, el texto y el fondo se cargan al parar.
   if (nav.rapid()) spot.replaceChildren(h('h2', {}, t.title)); else draw(t);
   spotTimer = setTimeout(async () => {
@@ -316,7 +355,7 @@ function hero(load, mine, type) {
   box.step = step; box.wake = () => { if (!items.length) return; box.paint(); if (!still) again(); }; box.paint = () => { if (tv && items[at] && !spotFor) backdrop(items[at].background); };
   function draw() {
     const t = items[at], held = box.contains(document.activeElement) ? [...box.querySelectorAll('.actions>*')].indexOf(document.activeElement) : -1;
-    const save = h('button', { class: 'pill', onclick: () => { const on = store.toggleList(plain(t)); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); toast(on ? 'Añadida a favoritos.' : 'Quitada de favoritos.'); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
+    const save = h('button', { class: 'pill', onclick: () => { const on = setFav(t); save.replaceChildren(icon(on ? 'hearted' : 'heart'), 'Favorita'); remark(); } }, icon(store.inList(t.id) ? 'hearted' : 'heart'), 'Favorita');
     const name = h('h1', {}, t.title), line = h('div', {}, facts(t));
     box.replaceChildren(tv ? '' : image(t.background, 'pic') || '', h('div', { class: 'copy' }, name, line, h('p', { class: 'plot' }, t.overview), h('div', { class: 'actions' }, h('a', { class: 'btn pill solid', href: titleHash(t) }, icon('play'), 'Ver'), save)),
       h('div', { class: 'dots' }, items.map((x, i) => h('button', { tabindex: '-1', 'aria-label': 'Destacado ' + (i + 1), 'aria-current': i === at ? 'true' : null, onclick: () => { at = i; draw(); } }))));
@@ -410,7 +449,7 @@ function search(mine, q = '') {
 
 function list() {
   const l = store.myList();
-  view.replaceChildren(h('h1', {}, 'Favoritos'), l.length ? h('div', { class: 'grid' }, l.map(card)) : note('Aún no tienes favoritos', 'Abre una película o serie y pulsa «Añadir a favoritos».'));
+  view.replaceChildren(h('h1', {}, 'Favoritos'), l.length ? h('div', { class: 'grid' }, l.map(card)) : note('Aún no tienes favoritos', 'Mantén pulsada una carátula, o ábrela, y elige «Añadir a favoritos».'));
 }
 
 async function detail(mine, type, id, vid) {
@@ -424,7 +463,7 @@ async function detail(mine, type, id, vid) {
   if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
   const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastEpisode(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done && !vid ? p : null;
-  const fav = h('button', { onclick: () => mark(store.toggleList(saved)) }), mark = on => fav.replaceChildren(icon(on ? 'hearted' : 'heart'), on ? 'Quitar de favoritos' : 'Añadir a favoritos'); mark(store.inList(id));
+  const fav = h('button', { onclick: () => mark(setFav(saved)) }), mark = on => fav.replaceChildren(icon(on ? 'hearted' : 'heart'), on ? 'Quitar de favoritos' : 'Añadir a favoritos'); mark(store.inList(id));
   const ep1 = m.seasons && half && /^T\d+ E\d+/.exec(half.sub || '')?.[0];
   const similar = m.similar?.length && !vid ? shelf('Más como esto', m.similar.slice(0, 20).map(card)) : null;
   const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
@@ -848,7 +887,7 @@ function leave() {
 view.addEventListener('click', e => { if (here) here.touched = e.target.closest('a,button'); }, true);
 function comeBack(k) {
   turn = k.mine; view.classList.toggle('rows', k.rows); document.documentElement.classList.toggle('ficha', k.ficha);
-  view.replaceChildren(...k.nodes);
+  view.replaceChildren(...k.nodes); remark();
   let el = k.el;
   if (k.rows && k.seen !== plays()) { // se ha visto algo entretanto: solo se rehace esa fila
     const old = view.querySelector('.watching'), l = here.page ? [] : unfinished(), key = old?.contains(el) ? el.item?.key : null, fresh = l.length ? resumeShelf(l) : null;
