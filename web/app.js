@@ -238,6 +238,7 @@ function backdrop(src) {
 }
 function clearSpot() { spotFor = null; clearTimeout(spotTimer); document.body.classList.remove('spotting', 'staged'); stage.replaceChildren(); spot.replaceChildren(); view.style.paddingTop = ''; document.querySelectorAll('.past').forEach(e => e.classList.remove('past')); }
 nav.on.focus = el => {
+  if (el.closest('.overlay')) return false; // en una ventana encima se desplaza su propia lista
   if (document.documentElement.classList.contains('ficha')) { // solo se desplaza la lista, nunca la ficha
     const list = el.closest('.opts,.eps'), row = el.closest('.row,.chips');
     if (list) { const a = el.getBoundingClientRect(), b = list.getBoundingClientRect(); list.scrollTo({ top: list.scrollTop + a.top - b.top - (b.height - a.height) / 2, behavior: nav.glide() }); }
