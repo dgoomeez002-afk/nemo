@@ -460,13 +460,19 @@ async function surprise(b) {
 const ERAS = [['', 'Cualquiera'], ['new', 'Últimos 2 años'], ['2010', '2010 en adelante'], ['90', '1990 – 2009'], ['old', 'Clásicos']], eraOf = k => { const y = new Date().getFullYear(); return { new: [y - 2, y], 2010: [2010, y], 90: [1990, 2009], old: [1900, 1989] }[k] || null; };
 function filterBox(mine, out, idea) {
   const zero = { type: 'movie', id: '', max: 0, era: '', note: 0 }; let f = { ...zero }, on = false, page = 1, ask = 0; const box = h('section', { class: 'filters', 'aria-label': 'Filtros' }), groups = {};
-  const seg = (key, name, list, wide) => { const row = h('div', { class: 'seg' }); groups[key] = () => row.replaceChildren(...list().map(([v, t]) => h('button', { 'data-v': String(v), 'aria-pressed': String(on && f[key] === v), onclick: () => { if (key === 'type' && v !== f.type) f.id = ''; f[key] = v; on = true; page = 1; paint(); row.querySelector(`[data-v="${v}"]`)?.focus({ preventScroll: true }); find(); } }, t))); return h('div', { class: 'fgroup' + (wide ? ' all' : ''), role: 'group', 'aria-label': name }, h('h3', {}, name), row); };
+  // Cada filtro es una fila cerrada con lo elegido a la derecha; al pulsarla se abren sus opciones y se cierra la que hubiera.
+  const fold = (key, name, list) => {
+    const row = h('div', { class: 'seg', hidden: true }), val = h('span', { class: 'val' }), top = h('button', { class: 'lin', 'aria-expanded': 'false', onclick: () => { const to = row.hidden; for (const x of parts) x.shut(); row.hidden = !to; top.setAttribute('aria-expanded', String(to)); } }, h('span', {}, h('strong', {}, name)), val, icon('next')), el = h('div', { class: 'fold', role: 'group', 'aria-label': name }, top, row);
+    el.shut = () => { row.hidden = true; top.setAttribute('aria-expanded', 'false'); };
+    groups[key] = () => { const l = list(); val.textContent = l.find(x => x[0] === f[key])?.[1] || ''; val.classList.toggle('set', on && f[key] !== zero[key]); row.replaceChildren(...l.map(([v, t]) => h('button', { 'data-v': String(v), 'aria-pressed': String(f[key] === v), onclick: () => { if (key === 'type' && v !== f.type) f.id = ''; f[key] = v; on = true; page = 1; paint(); row.querySelector(`[data-v="${v}"]`)?.focus({ preventScroll: true }); find(); } }, t))); };
+    return el;
+  };
   const genres = () => store.kid() ? tmdb.genres(f.type) : tmdb.ALL[f.type];
-  const parts = [seg('type', 'Película o serie', () => [['movie', 'Películas'], ['series', 'Series']]), seg('max', 'Duración', () => [[0, 'Da igual'], [95, 'Hasta 1 h 35'], [125, 'Hasta 2 h 5']]), seg('note', 'Nota', () => [[0, 'Cualquiera'], [7, 'Más de 7'], [8, 'Más de 8']]), seg('era', 'Época', () => ERAS), seg('id', 'Género', () => [['', 'Todos'], ...genres()], true)];
-  const clear = h('button', { onclick: () => { f = { ...zero }; on = false; ask++; paint(); open.focus({ preventScroll: true }); idea(); } }, icon('close'), 'Quitar filtros'), luck = h('button', { class: 'main', onclick: e => lucky(e.currentTarget) }, icon('dice'), 'Sorpréndeme');
-  const open = h('button', { class: 'fopen', 'aria-expanded': 'false', onclick: () => open.setAttribute('aria-expanded', String(box.classList.toggle('open'))) }, icon('sliders'), 'Filtros', icon('next')), title = h('h2', {}, '¿Qué vemos?');
-  box.append(h('div', { class: 'fhead' }, title, open, h('span', { class: 'fbtns' }, clear, luck)), h('div', { class: 'fbody' }, parts, h('button', { class: 'main fsee', onclick: () => { box.classList.remove('open'); open.setAttribute('aria-expanded', 'false'); if (!on) { on = true; paint(); find(); } scrollTo({ top: 0 }); open.focus({ preventScroll: true }); } }, 'Ver resultados')));
-  function paint() { for (const k in groups) groups[k](); parts[4].style.setProperty('--n', Math.ceil((genres().length + 1) / 2)); parts[1].hidden = f.type !== 'movie'; clear.hidden = !on; box.classList.toggle('used', on); }
+  const parts = []; parts.push(fold('type', 'Película o serie', () => [['movie', 'Películas'], ['series', 'Series']]), fold('id', 'Género', () => [['', 'Todos'], ...genres()]), fold('max', 'Duración', () => [[0, 'Da igual'], [95, 'Hasta 1 h 35'], [125, 'Hasta 2 h 5']]), fold('note', 'Nota', () => [[0, 'Cualquiera'], [7, 'Más de 7'], [8, 'Más de 8']]), fold('era', 'Época', () => ERAS));
+  const clear = h('button', { onclick: () => { f = { ...zero }; on = false; ask++; for (const x of parts) x.shut(); paint(); parts[0].firstChild.focus({ preventScroll: true }); idea(); } }, icon('close'), 'Quitar filtros'), luck = h('button', { class: 'luck', onclick: e => lucky(e.currentTarget) }, icon('dice'), 'Sorpréndeme');
+  const open = h('button', { class: 'fopen', 'aria-expanded': 'false', onclick: () => open.setAttribute('aria-expanded', String(box.classList.toggle('open'))) }, icon('sliders'), 'Filtros', icon('next'));
+  box.append(h('div', { class: 'fbtns' }, open, luck), h('div', { class: 'fbody' }, h('div', { class: 'lines' }, parts), clear));
+  function paint() { for (const k in groups) groups[k](); parts[2].hidden = f.type !== 'movie'; clear.hidden = !on; box.classList.toggle('used', on); }
   const pick = n => tmdb.pickSome(f.type, f.id, f.max, n, { era: eraOf(f.era), note: f.note });
   async function lucky(b) { if (!on) return surprise(b); b.disabled = true; try { let l = tidy(await pick(1 + Math.floor(Math.random() * 3))); if (!l.length) l = tidy(await pick(1)); const t = l[Math.floor(Math.random() * l.length)]; if (t) go(titleHash(t)); else toast('No hay nada con esos filtros.'); } catch (e) { toast(e.message); } b.disabled = false; }
   async function find() {
@@ -562,7 +568,7 @@ function search(mine, q = '') {
   }
   const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
   const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')));
-  const filters = store.secret('tmdb') ? filterBox(mine, out, () => run('')) : null, page = h('div', { class: 'stack' }, top, filters, out);
+  const filters = store.secret('tmdb') ? filterBox(mine, out, () => run('')) : null, page = h('div', { class: 'finder' }, h('div', { class: 'fleft' }, top, filters), out); out.classList.add('fright');
   // Al filtrar se deja de buscar por nombre: lo pendiente no debe tapar los resultados.
   if (filters) filters.start = () => { ask++; clearTimeout(timer); shown = null; input.value = ''; };
   view.replaceChildren(page);
