@@ -17,7 +17,7 @@ import { look, paper, trailer, tall, side as sideBar, LOOKS, WIDTHS, RADII, FOND
 import * as trakt from './lib/trakt.js';
 import * as enlace from './lib/enlace.js';
 import * as pad from './lib/pad.js';
-import { PHONE_MOVIL, TEXTO_BOTON } from './boton.js';
+import { PHONE_MOVIL, TEXTO_BOTON, ENLACE_AYUDA, TEXTO_AYUDA } from './boton.js';
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
@@ -964,7 +964,7 @@ async function linkPage(mine, id = '', code = '') {
   adGo.onclick = async () => { adGo.disabled = true; try { const p = await ask('alldebrid'); adText.replaceChildren('Confirma este código en la web de AllDebrid: ', h('strong', { class: 'code' }, p.pin)); adGo.replaceWith(h('a', { class: 'btn main', href: webUrl(p.url) || 'https://alldebrid.com/pin/', target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar')); } catch (x) { toast(x.message); adGo.disabled = false; } };
   view.replaceChildren(h('div', { class: 'stack linkpage' }, h('h1', {}, here2 ? 'Configurar Nemo' : 'Configurar el otro Nemo'), h('p', {}, here2 ? 'Todo en una sola página. Se guarda en este aparato.' : 'Lo que pongas aquí se guarda allí al momento.'),
     here2 || twoUp() ? null : h('div', { class: 'actions' }, h('button', { onclick: async () => { try { await navigator.clipboard.writeText(PHONE + id + '/' + code); toast('Enlace copiado. Ábrelo en el móvil.'); } catch { toast('No se ha podido copiar. Cópialo de la barra de direcciones.'); } } }, icon('paste'), 'Copiar el enlace para el móvil')),
-    h('section', {}, h('h2', {}, 'Addons'), list, form('https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', 'addon', x => x.added + ' añadido.')),
+    h('section', {}, h('div', { class: 'lhead' }, h('div', {}, h('h2', {}, 'Addons'), list), h('a', { class: 'btn', href: ENLACE_AYUDA, target: '_blank', rel: 'noopener noreferrer' }, TEXTO_AYUDA)), form('https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', 'addon', x => x.added + ' añadido.')),
     h('section', {}, h('h2', {}, 'TMDB'), tm, h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'), form('Clave de TMDB', { type: 'password' }, 'Guardar', 'tmdb', () => 'TMDB conectado.')),
     h('section', {}, h('h2', {}, 'AllDebrid'), adText, adGo)));
   document.addEventListener('visibilitychange', async function back() { if (mine !== turn) { line?.stop(); return document.removeEventListener('visibilitychange', back); } if (!document.hidden) try { s = await ask('state'); show(); } catch { /* se reintenta al enviar */ } });

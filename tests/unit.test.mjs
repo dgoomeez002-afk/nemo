@@ -124,6 +124,7 @@ test('horarios del perfil infantil', () => {
   const c = checkDump({ nemo: 1, profiles: [{ id: '', name: 'D' }, { id: 'k', name: 'P', kid: 7, admin: '', days: [60, null, 0, 5000, 'x', 30.4, 1] }], data: {} }).profiles[1]; assert.deepEqual(c.days, [60, null, 0, null, null, 30, 1]); assert.equal(c.admin, '');
 });
 test('botón del móvil (web/boton.js)', async () => {
-  const { PHONE_MOVIL, TEXTO_BOTON } = await import('../web/boton.js');
+  const { PHONE_MOVIL, TEXTO_BOTON, ENLACE_AYUDA, TEXTO_AYUDA } = await import('../web/boton.js');
   assert.equal(new URL(PHONE_MOVIL).protocol, 'https:', 'PHONE_MOVIL tiene que empezar por https://'); assert.ok(TEXTO_BOTON.trim(), 'TEXTO_BOTON no puede estar vacío');
+  assert.equal(new URL(ENLACE_AYUDA).protocol, 'https:', 'ENLACE_AYUDA tiene que empezar por https://'); assert.ok(TEXTO_AYUDA.trim(), 'TEXTO_AYUDA no puede estar vacío');
 });
