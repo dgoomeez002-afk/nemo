@@ -5,6 +5,7 @@ let lib = null; const kit = () => lib = lib || import('../motor-web/mediabunny.j
 const EXTRA = { ac3: ['ac3', 'registerAc3Decoder'], eac3: ['ac3', 'registerAc3Decoder'], dts: ['dts', 'registerDtsDecoder'], truehd: ['truehd', 'registerTrueHdDecoder'], mlp: ['truehd', 'registerTrueHdDecoder'], aac: ['aac-encoder', 'registerAacEncoder'] }, loaded = new Map();
 const extra = name => { const x = EXTRA[name]; if (!x) return null; if (!loaded.has(x[0])) loaded.set(x[0], import(`../motor-web/${x[0]}.js`).then(m => m[x[1]](), e => { loaded.delete(x[0]); throw e; })); return loaded.get(x[0]); };
 const files = new Map(), live = new Map(); let open1 = null, serial = 0;
+const requestHeaders = value => { if (!value) return {}; if (typeof value === 'string') { try { const parsed = JSON.parse(value); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}; } catch { return {}; } } return typeof value === 'object' && !Array.isArray(value) ? value : {}; };
 // Un archivo del ordenador se trata como un enlace más.
 export function fileUrl(file) { for (const u of files.keys()) { URL.revokeObjectURL(u); files.delete(u); } const u = URL.createObjectURL(file); files.set(u, file); return u; }
 export const isFile = url => files.has(url);
@@ -15,12 +16,12 @@ export const secure = url => globalThis.location?.protocol === 'https:' && /^htt
 let reason = ''; export const why = () => reason;
 class Unreadable extends Error {}
 // ¿Deja el servidor que una web lea el archivo a trozos? Devuelve la dirección final: volver a pasar por el addon en cada trozo lo saturaría.
-async function reach(link) {
-  const url = secure(link); let last;
+async function reach(link, headers = {}) {
+  const url = secure(link), request = requestHeaders(headers); let last;
   for (let n = 0; n < 2; n++) {
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
     try {
-      const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal });
+      const r = await fetch(url, { headers: { ...request, Range: 'bytes=0-1' }, signal: stop.signal });
       if (r.status === 206) { await r.arrayBuffer(); return r.url || url; }
       last = r.ok ? 'El servidor no da el archivo por partes.' : `El servidor responde con un error (${r.status}).`; if (r.ok || (r.status < 500 && r.status !== 429)) break;
     } catch { last = stop.signal.aborted ? 'El servidor tarda demasiado en responder.' : ''; } finally { clearTimeout(t); stop.abort(); }
@@ -33,18 +34,19 @@ async function reach(link) {
   }
   throw new Unreadable(last);
 }
-async function input(url) {
-  if (open1?.url === url) return open1; open1?.in.dispose(); open1 = null; reason = '';
+async function input(url, headers = {}) {
+  const request = requestHeaders(headers), cacheKey = url + '\\n' + JSON.stringify(request);
+  if (open1?.key === cacheKey) return open1; open1?.in.dispose(); open1 = null; reason = '';
   const file = files.get(url);
   try {
-    const at = file ? null : await reach(url), m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(at, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null }), i = new m.Input({ source: src, formats: m.ALL_FORMATS });
+    const at = file ? null : await reach(url, request), m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(at, { requestInit: { headers: request }, maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null }), i = new m.Input({ source: src, formats: m.ALL_FORMATS });
     if (!await i.canRead()) throw new Unreadable('El archivo no es MP4, MKV, WebM ni TS.');
-    return open1 = { url, m, in: i };
+    return open1 = { key: cacheKey, url, m, in: i };
   } catch (e) { reason = e instanceof Unreadable ? e.message : 'No se ha podido leer el archivo.'; throw e; }
 }
 const NAMES = { avc: 'h264' };
-export async function probe(url) {
-  const { in: i } = await input(url), fmt = await i.getMimeType(), all = await i.getTracks(), streams = [];
+export async function probe(url, headers = {}) {
+  const { in: i } = await input(url, headers), fmt = await i.getMimeType(), all = await i.getTracks(), streams = [];
   const dur = await i.getDurationFromMetadata() || await i.computeDuration();
   for (const t of all) {
     if (t.type !== 'video' && t.type !== 'audio') continue;
@@ -63,9 +65,9 @@ async function sound(m, track) {
   if (!await good(to)) { await extra('aac').catch(() => {}); if (!await good(to)) to = 2; if (!await good(to)) return null; }
   return { sink: new m.AudioSampleSink(track), source: new m.AudioSampleSource({ codec: 'aac', bitrate: to > 2 ? 384000 : 192000, ...(to !== ch ? { transform: { numberOfChannels: to } } : {}) }) };
 }
-export async function open({ url, t = 0, video, audio, mode }) {
+export async function open({ url, headers = {}, t = 0, video, audio, mode }) {
   if (mode !== 'copy') return { error: 'La imagen de este vídeo no se puede convertir aquí.' };
-  const { m, in: i } = await input(url), all = await i.getTracks(), v = all.find(x => x.id === video && x.type === 'video'), a = all.find(x => x.id === audio && x.type === 'audio');
+  const { m, in: i } = await input(url, headers), all = await i.getTracks(), v = all.find(x => x.id === video && x.type === 'video'), a = all.find(x => x.id === audio && x.type === 'audio');
   const pics = new m.EncodedPacketSink(v), first = await pics.getKeyPacket(t) || await pics.getFirstKeyPacket(); if (!first) return { error: 'sin imagen' };
   const base = Math.max(0, first.timestamp), snd = a ? await sound(m, a) : null; if (a && !snd) return { error: 'sin sonido' };
   const id = ++serial, pipe = new TransformStream({}, { highWaterMark: 1 }, { highWaterMark: 8 }), pic = new m.EncodedVideoPacketSource(await v.getCodec());
@@ -86,13 +88,13 @@ export async function open({ url, t = 0, video, audio, mode }) {
 }
 // «Probar compatibilidad»: los mismos pasos que da el motor, uno a uno. Devuelve líneas [bien, texto] y el veredicto.
 const SAYS = { h264: 'H.264', avc: 'H.264', hevc: 'HEVC', av1: 'AV1', vp9: 'VP9', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', dts: 'DTS', truehd: 'TrueHD', opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
-export async function diagnose(url) {
+export async function diagnose(url, headers = {}) {
   const lines = [], add = (ok, t) => { lines.push([!!ok, t]); return !!ok; }, S = globalThis.MediaSource || globalThis.ManagedMediaSource;
   if (!add(able(), able() ? 'Este navegador deja montar el vídeo por partes.' : 'Este navegador no deja montar el vídeo por partes.')) return { lines, good: false };
-  let info; try { info = await probe(url); } catch { add(false, why() || 'No se ha podido leer el archivo.'); return { lines, good: false }; }
+  let info; try { info = await probe(url, headers); } catch { add(false, why() || 'No se ha podido leer el archivo.'); return { lines, good: false }; }
   add(true, 'El servidor deja leer el archivo.');
   const v = info.streams.find(s => s.type === 'video'), good = v && add(S.isTypeSupported(`video/mp4; codecs="${v.mime}"`), `Imagen ${SAYS[v.codec] || v.codec || 'desconocida'} (${v.mime || 'sin datos'}).`); let heard = 0;
-  for (const s of info.streams.filter(x => x.type === 'audio')) { const { m, in: i } = await input(url), t = (await i.getTracks()).find(x => x.id === s.i), k = await sound(m, t).catch(() => null); if (add(k, `Sonido ${SAYS[s.codec] || s.codec || 'desconocido'}${s.lang ? ` (${s.lang})` : ''}.`)) heard++; }
+  for (const s of info.streams.filter(x => x.type === 'audio')) { const { m, in: i } = await input(url, headers), t = (await i.getTracks()).find(x => x.id === s.i), k = await sound(m, t).catch(() => null); if (add(k, `Sonido ${SAYS[s.codec] || s.codec || 'desconocido'}${s.lang ? ` (${s.lang})` : ''}.`)) heard++; }
   return { lines, good: !!good && heard > 0 };
 }
 export const stream = id => live.get(id)?.body;
