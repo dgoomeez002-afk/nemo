@@ -1,12 +1,8 @@
-Novedades
-- Buscador: «¿Qué vemos?» y «Sorpréndeme» están ahora aquí, con los filtros repartidos en un solo recuadro: película o serie, duración, nota, época y género.
-- Universos: elige cuáles salen y en qué orden, en Ajustes › Inicio › Universos. Hay diez más para encender.
-- Portada de Inicio: tres tamaños y, en pantallas anchas, los universos al lado. Está en Ajustes › Apariencia.
-
 Mejoras
-- Las carátulas siguen lo que elijas en todas partes: también en «Seguir viendo», en el buscador y en las verticales, que ahora llevan el título debajo.
-- Los universos muestran siempre su nombre.
-- El Top 10 vuelve a tener diez títulos.
+- En la tele, al bajar por Inicio, Series y Películas se ven enteras la fila en la que estás y la siguiente. El texto de arriba ocupa menos.
+- Ajustes: el menú de la izquierda se queda quieto y solo se mueve la parte de las opciones.
+- Ajustes: al ponerte sobre una opción, sale en la misma fila para qué sirve.
+- Filas del Inicio, universos y apartados de la ficha: lo encendido arriba y lo oculto abajo, cada fila con su explicación, y se ordenan arrastrando. Con el mando, con las flechas.
 
 Arreglos
-- En el PC no se veían los dibujos al elegir el icono de la app.
+- El borde del botón elegido ya no sale cortado por la izquierda en la ficha.
