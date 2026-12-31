@@ -943,7 +943,7 @@ function pair(mine, changed, ready) {
   return url;
 }
 
-// ENLACES del botón «Hacerlo con el móvil».
+// ENLACES del botón «Hacerlo con el móvil». Para usar otra página, cambia la dirección entre comillas (y sube CACHE en sw.js).
 // En el navegador del PC (detrás se le añade el código de cada vez):
 const PHONE = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/';
 // En el iPhone, en el navegador del móvil y en la APK del móvil:
@@ -1179,12 +1179,12 @@ function settings(mine, part) {
   // En el PC y en el navegador, el botón con el enlace para hacerlo con el móvil. La dirección es PHONE.
   // Es el mismo para todos: en la tele abre su apartado «Desde el móvil», en el móvil PHONE_MOVIL, y en el navegador del PC PHONE.
   // De momento solo en la web y en la APK: para ponerlo también en el programa de PC y Mac, quita «native?.desk ||».
-  const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), 'Hacerlo con el móvil') : null) : hand || twoUp() ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, onclick: e => { if (PHONE_MOVIL.startsWith(PHONE)) { e.preventDefault(); go(new URL(PHONE_MOVIL).hash); } } }, icon('phone'), 'Hacerlo con el móvil') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+  const byPhone = () => kid || native?.desk ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), 'Hacerlo con el móvil') : null) : hand || twoUp() ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, onclick: e => { if (PHONE_MOVIL.endsWith('#/enlazar/aqui')) { e.preventDefault(); go(new URL(PHONE_MOVIL).hash); } } }, icon('phone'), 'Hacerlo con el móvil') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }
         pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }, PHONE + line.path); Object.assign(pairing, { line, n: 0, out: new Map() }); }
-      if (tab) { tab.opener = null; tab.location.replace(location.origin === new URL(PHONE).origin ? pairing.url : pairing.url.replace(/^[^#]*/, location.href.replace(/#.*/, ''))); } else window.open(pairing.url, '_blank');
+      if (tab) { tab.opener = null; tab.location.replace(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? pairing.url : pairing.url.replace(/^[^#]*/, location.href.replace(/#.*/, ''))); } else window.open(pairing.url, '_blank');
       toast('Enlace abierto. Deja Ajustes abierto hasta terminar.');
     } catch (x) { tab?.close(); toast(x.message); } b.disabled = false;
   } }, icon('phone'), 'Hacerlo con el móvil') : null;
