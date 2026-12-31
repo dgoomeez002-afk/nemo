@@ -1,6 +1,5 @@
 name: Probar el motor del PC y Mac
 on:
-  push: { branches: [motor] }
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
