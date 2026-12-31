@@ -1,12 +1,54 @@
 {
-  "name": "nemo", "productName": "Nemo", "version": "1.0.0", "description": "Reproductor multimedia", "author": "Dani", "private": true,
-  "main": "main.js", "type": "module",
+  "name": "nemo",
+  "productName": "Nemo",
+  "version": "1.0.0",
+  "description": "Reproductor multimedia",
+  "author": "Dani",
+  "private": true,
+  "main": "main.js",
+  "type": "module",
   "scripts": {
     "web": "node -e \"const f=require('fs');f.rmSync('web',{recursive:true,force:true});f.cpSync('../web','web',{recursive:true})\"",
     "start": "npm run web && electron .",
     "smoke": "npm run web && electron . --smoke",
-    "dist": "npm run web && electron-builder --win portable --publish never"
+    "dist": "npm run web && electron-builder --win portable --publish never",
+    "dist:mac": "npm run web && electron-builder --mac dmg --publish never",
+    "ffmpeg": "node ffmpeg.mjs"
   },
-  "devDependencies": { "electron": "45.8.3", "electron-builder": "26.18.0" },
-  "build": { "appId": "app.nemo.desktop", "files": ["main.js", "media.js", "preload.cjs", "web/**"], "extraResources": [{ "from": "ffmpeg", "to": "ffmpeg" }], "win": { "icon": "web/icons/512.png" }, "portable": { "artifactName": "Nemo-PC.exe" } }
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.nemo.desktop",
+    "files": [
+      "main.js",
+      "media.js",
+      "preload.cjs",
+      "web/**"
+    ],
+    "extraResources": [
+      {
+        "from": "ffmpeg",
+        "to": "ffmpeg"
+      }
+    ],
+    "win": {
+      "icon": "web/icons/512.png"
+    },
+    "portable": {
+      "artifactName": "Nemo-PC.exe"
+    },
+    "mac": {
+      "icon": "web/icons/512.png",
+      "category": "public.app-category.video",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "minimumSystemVersion": "12.0"
+    },
+    "dmg": {
+      "title": "Nemo"
+    }
+  }
 }

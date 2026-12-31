@@ -62,7 +62,7 @@ ipcMain.handle('update', async (e, tag) => {
   mine(e); if (updating) return;
   const say = (pct, error = null) => { if (!e.sender.isDestroyed()) e.sender.send('update', pct, error); };
   if (!/^v\d+\.\d+\.\d+$/.test(tag)) return say(0, 'Versión no válida.');
-  if (!EXE) { shell.openExternal(`https://github.com/${REPO}/releases/latest`); return say(0, 'Descárgala desde la página que se ha abierto.'); }
+  if (!EXE) { shell.openExternal(`https://github.com/${REPO}/releases/latest`); return say(0, 'Descárgala desde la página que se ha abierto y sustituye la que tienes.'); }
   updating = true; const next = beside(tag); let step = 'buscar la versión';
   try {
     const info = await (await net.fetch(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`)).json(), asset = info.assets.find(a => a.name === 'Nemo-PC.exe');
@@ -89,7 +89,7 @@ app.whenReady().then(async () => {
     if (!f.startsWith(WEB + path.sep)) return new Response('', { status: 404 });
     return net.fetch(pathToFileURL(f).href);
   });
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null); // en Mac, sin menú no van Cmd+C ni Cmd+Q
   const w = new BrowserWindow({ width: 1280, height: 800, minWidth: 420, minHeight: 500, backgroundColor: '#08191f', show: !smoke, autoHideMenuBar: true, icon: path.join(WEB, 'icons/512.png'),
     webPreferences: { preload: path.join(HERE, 'preload.cjs'), contextIsolation: true, additionalArguments: ['--nemo-version=' + app.getVersion()], sandbox: true, nodeIntegration: false } });
   w.webContents.setWindowOpenHandler(({ url }) => { if (isWeb(url)) shell.openExternal(url); return { action: 'deny' }; });

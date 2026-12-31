@@ -7,3 +7,5 @@ android/**/build/
 *.keystore
 *.jks
 .env
+desktop/ffmpeg/
+desktop/tmp-ff/

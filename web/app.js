@@ -147,10 +147,26 @@ const unlock = p => !p.pin ? Promise.resolve('') : pinPad('PIN de ' + p.name, as
 // ---------- reproducir, con el límite de tiempo del perfil infantil ----------
 function start(media) { store.timeLeft() <= 0 ? timeUp(() => start(media)) : play({ ...media, onnext: start, timeup: timeUp }); }
 function timeUp(more) {
-  const locks = store.profiles().filter(p => !p.kid && p.pin), playing = () => document.querySelector('.player');
-  openMenu(document.activeElement || document.body, 'Se acabó el tiempo de hoy', 'Mañana podrás ver más.' + (locks.length ? ' Una persona mayor puede dar más tiempo con su PIN.' : ''), [
+  const me = store.profile(), admin = store.adminOf(me), locks = admin?.pin ? [admin] : store.profiles().filter(p => !p.kid && p.pin), boss = admin?.pin ? admin.name : 'una persona mayor', none = store.limitToday(me) === 0 && store.usedToday() <= 0;
+  openMenu(document.activeElement || document.body, none ? 'Hoy no toca ver vídeos' : 'Se acabó el tiempo de hoy', locks.length ? (admin?.pin ? admin.name : 'Una persona mayor') + ' puede dar más tiempo con su PIN.' : 'Podrás ver más otro día.', [
     ['Cerrar', () => { closePlayer(); }],
-    ...(locks.length ? [['Dar 30 minutos más', async () => { if (await unlock({ name: 'una persona mayor', pin: locks }) !== null) { store.addUse(Math.min(0, store.timeLeft()) - 1800); more(); } else if (playing()) timeUp(more); }]] : [])]);
+    ...(locks.length ? [['Dar 30 minutos más', async () => { if (await unlock({ name: boss, pin: locks }) !== null) { store.addUse(Math.min(0, store.timeLeft()) - 1800); more(); } else if (document.querySelector('.player')) timeUp(more); }]] : [])]);
+}
+const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], LIMITS = [null, 30, 60, 90, 120, 180, 0];
+const span = m => m == null ? 'Sin límite' : m === 0 ? 'Nada' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '');
+// Tiempo de vídeo: entre semana, fin de semana o día a día.
+function dayPicker(p, changed) {
+  const box = h('div', { class: 'box days' }); let each = false;
+  const all = (from, to) => { const d = store.daysOf(p).slice(from, to); return d.every(x => x === d[0]) ? d[0] : undefined; };
+  const set = (from, to, m) => { p.days = store.daysOf(p).map((x, i) => i >= from && i < to ? m : x); delete p.limit; draw(); changed?.(); };
+  const line = (name, from, to) => { const now = all(from, to); return h('div', { class: 'dayline' }, h('strong', {}, name), h('div', { class: 'swatches' }, LIMITS.map(m => h('button', { type: 'button', 'data-k': from + '-' + m, 'aria-pressed': String(now === m), onclick: () => set(from, to, m) }, span(m))))); };
+  function draw() {
+    const held = box.contains(document.activeElement) ? document.activeElement.dataset.k : null, d = store.daysOf(p); each ||= all(0, 5) === undefined || all(5, 7) === undefined;
+    box.replaceChildren(line('Entre semana', 0, 5), line('Fin de semana', 5, 7), h('button', { type: 'button', 'data-k': 'each', 'aria-expanded': String(each), onclick: () => { each = !each; draw(); } }, each ? 'Ocultar día a día' : 'Elegir día a día'),
+      each ? h('div', { class: 'daygrid' }, DAYS.map((n, i) => h('button', { type: 'button', 'data-k': 'd' + i, title: 'Pulsa para cambiar', onclick: () => set(i, i + 1, LIMITS[(LIMITS.indexOf(d[i]) + 1) % LIMITS.length]) }, h('span', {}, n), h('small', {}, span(d[i]))))) : '');
+    if (held) [...box.querySelectorAll('button')].find(b => b.dataset.k === held)?.focus({ preventScroll: true });
+  }
+  draw(); return box;
 }
 
 // ---------- ¿quién está viendo? ----------
@@ -705,7 +721,7 @@ function settings(mine, part) {
   // ---------- perfiles ----------
   function listPeople() {
     people.idle = true;
-    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { if (await unlock(p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.limit && `${p.limit} min al día`, p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
+    people.replaceChildren(h('div', { class: 'persons' }, store.profiles().map(p => h('button', { class: 'person', onclick: async () => { const boss = store.adminOf(p); if (await unlock(boss && boss.id !== store.profile().id ? boss : p) !== null) editPerson(p); } }, face(p.face), h('span', {}, h('strong', {}, p.name), h('small', {}, [p.kid ? `Infantil, hasta ${p.kid} años` : 'Normal', p.kid && store.adminOf(p) && 'administra ' + store.adminOf(p).name, p.kid && store.limitToday(p) != null && `hoy ${span(store.limitToday(p)).toLowerCase()}`, p.pin && 'con PIN', p.id === store.profile().id && 'en uso'].filter(Boolean).join(' · '))), h('small', {}, 'Editar')))),
       h('div', { class: 'actions' }, h('button', { class: 'main', onclick: () => editPerson(null) }, icon('plus'), 'Añadir perfil'), store.profiles().length > 1 ? h('button', { onclick: () => who(true) }, 'Cambiar de perfil') : null),
       ...(remote ? [h('div', { class: 'mini' }, qr(remote + '#perfiles'), h('p', {}, 'Escanéalo con el móvil para poner fotos, o para copiar los perfiles de la tele al móvil o al revés.'))] : [backupBox()]));
   }
@@ -734,13 +750,18 @@ function settings(mine, part) {
     const pickFace = id => { p.face = id; draw(); };
     faces.append(...Object.keys(FACES).map((id, i) => h('button', { 'data-id': id, 'aria-label': 'Dibujo ' + (i + 1), onclick: () => pickFace(id) }, face(id))));
     const file = tv ? null : h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true, onchange: async e => { const f = e.target.files[0]; if (f) try { pickFace(await shrink(f)); } catch { toast('No se ha podido usar esa foto. Prueba con otra.'); } } });
-    kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; else delete p.limit; draw(); } }, t)));
-    const times = h('div', { class: 'swatches' }, [[0, 'Sin límite'], [30, '30 min'], [60, '1 hora'], [90, '1 h 30'], [120, '2 horas']].map(([v, t]) => h('button', { type: 'button', 'data-v': v, onclick: () => { p.limit = v; draw(); } }, t))), timing = h('div', { class: 'box' }, h('h3', {}, 'Vídeo al día'), times);
+    kinds.append(...[[0, 'Normal'], [7, 'Infantil, hasta 7'], [12, 'Infantil, hasta 12']].map(([v, t]) => h('button', { 'data-v': v, disabled: v && only ? true : null, onclick: () => { p.kid = v; if (v) delete p.pin; else { delete p.limit; delete p.days; } draw(); } }, t)));
+    // Administrador y horarios del perfil infantil.
+    const adults = store.profiles().filter(x => !x.kid && x.id !== old?.id); if (p.admin == null) p.admin = store.profile().kid ? adults[0]?.id : store.profile().id;
+    const bosses = h('div', { class: 'swatches' }, adults.map(x => h('button', { type: 'button', 'data-v': x.id, onclick: () => { p.admin = x.id; draw(); } }, x.name))), bossNote = h('p', { class: 'fine' });
+    const today = h('div', { class: 'box' }), showToday = () => { const m = old?.kid ? store.limitToday(p) : null, u = Math.max(0, Math.round(store.usedToday(old?.id) / 60)); today.replaceChildren(...(m == null ? [] : [h('p', {}, `Hoy ha visto ${u} min de ${span(m).toLowerCase()}.`), h('button', { type: 'button', onclick: () => { store.addUse(-1800, old.id); toast('30 minutos más para hoy.'); showToday(); } }, 'Dar 30 minutos más hoy')])); }; 
+    const timing = h('div', { class: 'box' }, h('h3', {}, 'Administrador'), h('p', {}, 'Es quien puede cambiar este perfil y dar más tiempo.'), bosses, bossNote, h('h3', {}, 'Vídeo al día'), dayPicker(p, showToday), today); showToday();
     async function setPin() { const pin = await pinPad('Elige un PIN de 4 cifras', async () => ''); if (!pin) return; const again = await pinPad('Repite el PIN', async x => x === pin ? '' : 'No coincide con el primero.'); if (again) { p.pin = await lock(pin); draw(); } }
     function draw() {
-      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0)))); [...times.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.limit || 0)))); timing.hidden = !p.kid;
+      big.replaceChildren(face(p.face)); [...faces.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === p.face))); [...kinds.children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (p.kid || 0)))); timing.hidden = !p.kid; [...bosses.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === p.admin)));
+      const boss = adults.find(x => x.id === p.admin); bossNote.textContent = boss && !boss.pin ? `${boss.name} no tiene PIN. Pónselo en su perfil: sin él, cualquiera puede entrar y cambiar esto.` : '';
       const held = pins.contains(document.activeElement);
-      pins.replaceChildren(...(p.kid ? [h('p', {}, 'Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.'), store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id) ? h('p', {}, 'Pon un PIN a los perfiles normales: sin él, se puede entrar en ellos.') : ''] : [h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]).filter(Boolean));
+      pins.replaceChildren(...(p.kid ? [h('p', {}, 'Solo salen títulos con edad conocida y adecuada. No ve AllDebrid, addons ni conectores.'), store.profiles().some(x => !x.kid && !x.pin && x.id !== p.id && x.id !== p.admin) ? h('p', {}, 'Pon un PIN a los perfiles normales: sin él, se puede entrar en ellos.') : ''] : [h('div', { class: 'actions' }, h('button', { onclick: setPin }, p.pin ? 'Cambiar PIN' : 'Poner PIN'), p.pin ? h('button', { onclick: () => { delete p.pin; draw(); } }, 'Quitar PIN') : null)]).filter(Boolean));
       for (const b of [...faces.children, ...kinds.children, ...pins.querySelectorAll('button')]) b.type = 'button'; // que no envíen el formulario
       if (held) pins.querySelector('button')?.focus({ preventScroll: true });
     }

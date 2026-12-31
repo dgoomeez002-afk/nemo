@@ -62,14 +62,20 @@ export function saveProfile(p) {
   return write('nemo.profiles', l) ? p : null;
 }
 export function removeProfile(id) {
-  write('nemo.profiles', profiles().filter(p => p.id !== id));
+  const rest = profiles().filter(p => p.id !== id), next = rest.find(p => !p.kid)?.id;
+  write('nemo.profiles', rest.map(p => p.kid && p.admin === id ? { ...p, admin: next } : p));
   for (const n of ['list', 'progress', 'prefs', 'tracks', 'used']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
 }
 // Tiempo de vídeo de hoy en un perfil infantil con límite (minutos al día). Infinity si no tiene.
 const today = () => new Date().toLocaleDateString('sv');
-const used = () => { const u = read(own('used'), null); return u?.day === today() ? u.sec : 0; };
-export const timeLeft = () => { const p = profile(); return p.kid && p.limit ? p.limit * 60 - used() : Infinity; };
-export const addUse = sec => write(own('used'), { day: today(), sec: used() + sec });
+export const usedToday = (id = me) => { const u = read(own('used', id), null); return u?.day === today() ? u.sec : 0; };
+// Minutos por día, de lunes a domingo: null es sin límite y 0, nada. Los perfiles antiguos tenían uno solo para todos.
+export const daysOf = p => Array.isArray(p.days) && p.days.length === 7 ? p.days : Array(7).fill(p.limit || null);
+export const limitToday = p => p.kid ? daysOf(p)[(new Date().getDay() + 6) % 7] : null;
+export const timeLeft = () => { const m = limitToday(profile()); return m == null ? Infinity : m * 60 - usedToday(); };
+export const addUse = (sec, id = me) => write(own('used', id), { day: today(), sec: usedToday(id) + sec });
+// Quién administra un perfil infantil: puede cambiarlo y dar más tiempo.
+export const adminOf = p => p.kid ? profiles().find(x => !x.kid && x.id === p.admin) || null : null;
 // Audio y subtítulos elegidos en cada serie.
 export const tracks = id => read(own('tracks'), {})[id] || {};
 export function setTracks(id, v) { const all = read(own('tracks'), {}), old = all[id]; delete all[id]; all[id] = { ...old, ...v }; write(own('tracks'), Object.fromEntries(Object.entries(all).slice(-150))); }
@@ -91,7 +97,7 @@ export function checkDump(o) {
   if (o?.nemo !== 1 || !Array.isArray(o.profiles) || !plainObject(o.data)) bad();
   const text = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', ids = new Set();
   const people = o.profiles.slice(0, 20).filter(p => plainObject(p) && /^[a-z0-9]{0,20}$/.test(p.id) && !ids.has(p.id) && ids.add(p.id)).map(p => ({ id: p.id, name: text(p.name, 20).trim() || 'Perfil', face: text(p.face, 30000), kid: [7, 12].includes(p.kid) ? p.kid : 0,
-    ...(p.kid && p.limit > 0 && p.limit <= 600 ? { limit: +p.limit } : {}), ...(!p.kid && plainObject(p.pin) && text(p.pin.hash, 80) ? { pin: { salt: text(p.pin.salt, 40), hash: text(p.pin.hash, 80) } } : {}) }));
+    ...(p.kid && p.limit > 0 && p.limit <= 600 ? { limit: +p.limit } : {}), ...(p.kid && Array.isArray(p.days) && p.days.length === 7 ? { days: p.days.map(d => d === null || !(d >= 0 && d <= 1440) ? null : Math.round(d)) } : {}), ...(p.kid && typeof p.admin === 'string' ? { admin: p.admin.slice(0, 20) } : {}), ...(!p.kid && plainObject(p.pin) && text(p.pin.hash, 80) ? { pin: { salt: text(p.pin.salt, 40), hash: text(p.pin.hash, 80) } } : {}) }));
   if (!people.some(p => !p.kid)) bad();
   const data = {};
   for (const { id } of people) {

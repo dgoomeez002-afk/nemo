@@ -38,9 +38,9 @@ async function keyframe(url, headers, t, zero) {
 const FLAT = "zscale=t=linear:npl=100,tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,"; // de HDR a imagen normal
 export async function open({ url, headers, t = 0, zero = 0, video, codec, audio, ch, text, hdr, mode }, onCues) {
   if (!isWeb(url) || ![video, audio ?? 0, text ?? 0].every(Number.isInteger)) throw new Error('Datos no válidos');
-  const base = await keyframe(url, headers, t, zero), id = randomUUID(), copy = mode !== 'h264', enc = process.env.NEMO_H264 || (win ? 'h264_mf' : 'libx264');
+  const base = await keyframe(url, headers, t, zero), id = randomUUID(), copy = mode !== 'h264', enc = process.env.NEMO_H264 || (win ? 'h264_mf' : process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...net(url, headers, true), ...(copy ? [] : ['-hwaccel', 'auto']), ...(base ? ['-ss', String(base + .01), '-noaccurate_seek'] : []), '-i', url,
-    '-map', '0:' + video, ...(audio == null ? [] : ['-map', '0:' + audio]), ...(copy ? ['-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])] : ['-c:v', enc, '-vf', "scale=-2:'min(1080,ih)'," + (hdr ? FLAT : '') + 'format=' + (enc === 'h264_mf' ? 'nv12' : 'yuv420p'), '-b:v', '9M', '-g', '48', ...(enc === 'libx264' ? ['-preset', 'veryfast'] : [])]),
+    '-map', '0:' + video, ...(audio == null ? [] : ['-map', '0:' + audio]), ...(copy ? ['-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])] : ['-c:v', enc, '-vf', "scale=-2:'min(1080,ih)'," + (hdr && process.platform !== 'darwin' ? FLAT : '') + 'format=' + (/_mf|_video/.test(enc) ? 'nv12' : 'yuv420p'), '-b:v', '9M', '-g', '48', ...(enc === 'libx264' ? ['-preset', 'veryfast'] : [])]),
     '-c:a', 'aac', '-ac', String(Math.max(1, Math.min(6, ch || 2))), '-b:a', ch > 2 ? '448k' : '192k', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1', '-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'make_zero', '-use_editlist', '0', '-movflags', 'empty_moov+default_base_moof', '-frag_duration', '500000', '-f', 'mp4', 'pipe:1',
     ...(text == null ? [] : ['-map', '0:' + text, '-c:s', 'webvtt', '-flush_packets', '1', '-f', 'webvtt', 'pipe:3'])];
   const p = start('ffmpeg', args, ['ignore', 'pipe', 'pipe', 'pipe']), s = { p, err: '' }; live.set(id, s);

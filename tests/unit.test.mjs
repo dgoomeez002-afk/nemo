@@ -92,3 +92,9 @@ test('universos por su nombre', () => {
   const l = [{ id: 1, name: 'Marvel Studios' }, { id: 2, name: 'Marvel Studios Animation' }, { id: 3, name: 'marvel studios' }]; assert.deepEqual(matches(l, 'Marvel Studios'), [1, 3]); assert.deepEqual(matches(l, 'Pixar'), []);
   const s = [{ id: 9, name: 'Star Wars: Ewoks Collection' }, { id: 10, name: 'Star Wars Collection' }]; assert.deepEqual(matches(s, 'Star Wars', ' collection'), [10]); assert.deepEqual(matches([{ id: 5, name: 'The Hobbit Trilogy' }], 'The Hobbit', ' collection'), [5]);
 });
+const { daysOf, limitToday } = await import('../web/lib/store.js');
+test('horarios del perfil infantil', () => {
+  const now = (new Date().getDay() + 6) % 7, days = [60, 60, 60, 60, 60, null, 0];
+  assert.deepEqual(daysOf({ kid: 7, limit: 45 }), Array(7).fill(45)); assert.deepEqual(daysOf({ kid: 7 }), Array(7).fill(null)); assert.equal(limitToday({ kid: 7, days }), days[now]); assert.equal(limitToday({ days }), null);
+  const c = checkDump({ nemo: 1, profiles: [{ id: '', name: 'D' }, { id: 'k', name: 'P', kid: 7, admin: '', days: [60, null, 0, 5000, 'x', 30.4, 1] }], data: {} }).profiles[1]; assert.deepEqual(c.days, [60, null, 0, null, null, 30, 1]); assert.equal(c.admin, '');
+});
