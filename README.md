@@ -45,3 +45,7 @@ Nemo avisa cuando hay una versión nueva en Releases y se actualiza desde la pro
 ## FFmpeg
 
 Las versiones de Windows y Mac llevan dentro [FFmpeg](https://ffmpeg.org), con licencia LGPL 2.1 o posterior, como programa aparte. El texto de la licencia y el origen de la compilación van en la carpeta `ffmpeg` del programa.
+
+## Mediabunny
+
+En el navegador, los MKV y el sonido Dolby, DTS y TrueHD los lee [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0), con descodificadores de FFmpeg (LGPL). La licencia y el origen están en `web/motor-web`.

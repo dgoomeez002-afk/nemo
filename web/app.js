@@ -4,6 +4,7 @@ import { encode, decode, tele } from './lib/backup.js';
 import * as store from './lib/store.js';
 import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
+import { fileUrl } from './lib/web-media.js';
 import * as ext from './lib/addons.js';
 import { play, closePlayer, backPlayer } from './lib/player.js';
 import * as nav from './lib/nav.js';
@@ -598,6 +599,32 @@ function option(s, q, addon, t, vid, sub, subs, extra, show) {
   } }, kids);
 }
 
+// ---------- abrir un vídeo propio: un archivo del ordenador o un enlace directo ----------
+const canOpen = () => !tv && !store.kid(), VIDEO = 'video/*,.mkv,.avi,.ts,.m2ts,.webm,.mov,.m4v,.mp4';
+const short = t => { let a = 5381; for (const c of t) a = (a * 33 ^ c.charCodeAt(0)) >>> 0; return a.toString(36); };
+function openFile(f) {
+  if (!f || !canOpen()) return; closePlayer(); closeMenu(false);
+  if (f.type && !/^(video|audio)\//.test(f.type) && !/\.(mkv|avi|ts|m2ts|webm|mov|m4v|mp4)$/i.test(f.name)) return toast('Eso no es un vídeo.');
+  const title = f.name.replace(/\.[^.]+$/, ''); // hidden: conserva el punto, pero no sale en Inicio porque desde allí no se podría volver a abrir
+  start({ url: fileUrl(f), file: true, title, key: 'archivo:' + short(f.name + f.size), quality: '', info: { title, hidden: true } });
+}
+function openLink(v) {
+  const u = webUrl(v.trim()); if (!u) throw new Error('Pega una dirección que empiece por http o https.');
+  const title = decodeURIComponent(new URL(u).pathname.split('/').pop() || new URL(u).host).replace(/\.[^.]+$/, '') || 'Vídeo';
+  start({ url: u, title, key: 'enlace:' + short(u), quality: '', info: { title, hidden: true } });
+}
+function openBox() {
+  const pickFile = h('input', { type: 'file', accept: VIDEO, hidden: true, onchange: e => { openFile(e.target.files[0]); e.target.value = ''; } }), url = h('input', { type: 'text', inputmode: 'url', autocomplete: 'off', placeholder: 'https://…', 'aria-label': 'Enlace directo del vídeo' });
+  return [h('section', {}, h('h2', {}, 'Un vídeo de este aparato'), h('p', {}, 'Se reproduce aquí mismo, sin subirlo a ningún sitio.' + (matchMedia('(pointer:coarse)').matches ? '' : ' También puedes arrastrarlo a la ventana desde cualquier pantalla.')), pickFile, h('button', { class: 'main', onclick: () => pickFile.click() }, icon('film'), 'Elegir vídeo')),
+    h('section', {}, h('h2', {}, 'Un enlace directo'), h('form', { class: 'line', onsubmit: e => { e.preventDefault(); try { openLink(url.value); } catch (x) { toast(x.message); } } }, url, h('button', { class: 'main' }, 'Ver'))),
+    h('section', {}, h('h2', {}, 'Qué se puede ver'), h('p', {}, native ? 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. Los enlaces admiten además cualquier otro formato.' : 'MP4, MKV, WebM y TS, con sonido AAC, Dolby, DTS o TrueHD. La imagen en HEVC (H.265) depende del navegador y del equipo. Con un enlace, el servidor tiene que dejar que una web lea el archivo; si no lo permite, solo funciona lo que el navegador entienda por sí mismo.'))];
+}
+if (!tv) {
+  let over = 0; const has = e => [...e.dataTransfer?.types || []].includes('Files') && canOpen(), show = on => document.body.classList.toggle('dropping', on);
+  addEventListener('dragenter', e => { if (has(e)) { over++; show(true); } }); addEventListener('dragleave', e => { if (has(e) && --over <= 0) { over = 0; show(false); } });
+  addEventListener('dragover', e => { if (has(e)) e.preventDefault(); });
+  addEventListener('drop', e => { if (!has(e)) return; e.preventDefault(); over = 0; show(false); openFile(e.dataTransfer.files[0]); });
+}
 let opening = false;
 async function playFile(f) {
   if (opening) return; opening = true; toast('Preparando el vídeo…');
@@ -783,9 +810,10 @@ function settings(mine, part) {
       form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'), mobile, addonList)],
     conectores: ['Conectores', () => [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para conectar las dos cuentas desde el móvil.')) : null,
       h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]],
+    ...(tv ? {} : { abrir: ['Abrir un vídeo', openBox] }),
     catalogo: ['Catálogo', () => h('section', {}, h('h2', {}, 'Catálogo'), h('p', {}, 'Si abres una película y ningún addon tiene nada que se pueda ver, deja de salir en Inicio durante 12 horas.'),
       h('button', { 'aria-pressed': store.pref('onlyPlayable', true) ? 'true' : 'false', onclick: e => { const on = !store.pref('onlyPlayable', true); store.setPref('onlyPlayable', on); kept.clear(); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = 'Ocultar películas sin fuentes: ' + (on ? 'sí' : 'no'); } }, 'Ocultar películas sin fuentes: ' + (store.pref('onlyPlayable', true) ? 'sí' : 'no')),
-      h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB. Tiempos de introducción de IntroDB (introdb.app).'))],
+      h('p', { class: 'fine' }, 'Nemo usa la API de TMDB, pero no está avalada ni certificada por TMDB. Tiempos de introducción de TheIntroDB (theintrodb.org) e IntroDB (introdb.app). En el navegador, los formatos de vídeo los lee Mediabunny (MPL-2.0).'))],
     versiones: ['Versiones', () => { const log = h('div', { class: 'log' }, busy('Cargando novedades…'));
       update.history().then(l => log.replaceChildren(...l.map((v, n) => { const text = update.notes(v.body); text.hidden = n > 0;
         const b = h('button', { class: 'ver', 'aria-expanded': n ? 'false' : 'true', onclick: () => { text.hidden = !text.hidden; b.setAttribute('aria-expanded', text.hidden ? 'false' : 'true'); } }, h('strong', {}, v.name), h('small', {}, [native?.version?.() === v.version && 'la que tienes', v.date].filter(Boolean).join(' · ')));
@@ -911,6 +939,7 @@ function drawSide() {
   showLeft();
   const p = store.profile(), many = store.profiles().length > 1;
   document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
+    canOpen() ? h('a', { class: 'round wide roomy', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
 function drawTabs() {
