@@ -14,7 +14,7 @@ Nemo no incluye ni busca contenido, y no descarga torrents. Cada persona respond
 | Dispositivo | Cómo |
 |---|---|
 | **Android TV / Google TV** | Descarga `Nemo-AndroidTV.apk` desde [Releases](../../releases/latest) (por ejemplo, con la app Downloader) y ábrelo. |
-| **Windows** | Descarga `Nemo-PC.exe` desde [Releases](../../releases/latest) y ábrelo. No se instala. Al no estar firmado, Windows puede mostrar un aviso. |
+| **Windows** | Descarga `Nemo-Instalar.exe` desde [Releases](../../releases/latest) y ábrelo: se instala solo, con acceso directo en el escritorio y en el menú Inicio. Si prefieres no instalar nada, usa `Nemo-PC.exe`. Al no estar firmado, Windows puede mostrar un aviso. |
 | **Mac** (macOS 12 o posterior) | Descarga `Nemo-Mac.dmg` (chip M1 o posterior) o `Nemo-Mac-Intel.dmg` desde [Releases](../../releases/latest), ábrelo y arrastra Nemo a Aplicaciones. No está firmado por Apple: la primera vez, Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente. |
 | **iPhone** | Abre la web del proyecto en Safari, pulsa Compartir y «Añadir a pantalla de inicio». |
 
