@@ -939,7 +939,7 @@ function drawSide() {
   showLeft();
   const p = store.profile(), many = store.profiles().length > 1;
   document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
-    canOpen() ? h('a', { class: 'round wide', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
+    canOpen() ? h('a', { class: 'round wide roomy', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
 function drawTabs() {

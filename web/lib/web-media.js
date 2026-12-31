@@ -12,12 +12,12 @@ export const able = () => !!(globalThis.MediaSource || globalThis.ManagedMediaSo
 
 async function input(url) {
   if (open1?.url === url) return open1; open1?.in.dispose(); open1 = null;
-  const m = await kit(), file = files.get(url);
+  const file = files.get(url);
   if (!file) { // ¿deja el servidor que una web lea el archivo a trozos?
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000);
     try { const r = await fetch(url, { headers: { Range: 'bytes=0-1' }, signal: stop.signal }); if (r.status !== 206) throw new Error('sin trozos'); await r.arrayBuffer(); } finally { clearTimeout(t); stop.abort(); }
   }
-  const src = file ? new m.BlobSource(file) : new m.UrlSource(url, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null });
+  const m = await kit(), src = file ? new m.BlobSource(file) : new m.UrlSource(url, { maxCacheSize: 64 * 2 ** 20, getRetryDelay: n => n < 6 ? Math.min(8, 2 ** n / 2) : null });
   return open1 = { url, m, in: new m.Input({ source: src, formats: m.ALL_FORMATS }) };
 }
 const NAMES = { avc: 'h264' };

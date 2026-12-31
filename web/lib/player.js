@@ -61,6 +61,7 @@ export function play(media) {
     recall();
     if (was.playing && !n.playing && !n.buffering) save();
     if (was.dur !== n.dur) drawTicks();
+    if (!was.dur && n.dur) wake(4000); // los controles se ven al arrancar, aunque haya tardado
     paint();
   }
   // ---------- audio y subtítulos de la serie ----------

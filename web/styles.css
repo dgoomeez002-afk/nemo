@@ -172,3 +172,4 @@ html{touch-action:pan-x pan-y}@media(max-width:900px){.parts{flex-wrap:wrap;over
 .tmenu.at{background:rgba(0,0,0,.35);padding:0}.tmenu.at>div{position:fixed;width:330px;padding:16px;border-radius:18px;box-shadow:0 18px 60px #000a}.tv .tmenu>div{width:460px}
 .tmenu>div{max-height:calc(100vh - 24px);grid-template-rows:auto minmax(0,1fr)}.acts{overflow-y:auto;margin:-5px;padding:5px}
 .dropping::after{content:"Suelta el vídeo para verlo";position:fixed;inset:14px;z-index:30;display:grid;place-items:center;border:3px dashed var(--brass);border-radius:26px;background:rgba(var(--deep),.88);color:var(--ink);font-size:1.6rem;font-weight:700;pointer-events:none}
+@media(max-width:1099px){.roomy{display:none!important}}
