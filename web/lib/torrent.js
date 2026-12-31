@@ -28,6 +28,7 @@ export function addTorrent(source, onUpdate = () => {}) {
       t.on('error', e => onUpdate({ error: e.message || String(e) }));
       update(); resolve({ torrent: t, files });
     });
+    active = torrent;
     torrent.on('error', e => { if (!settled) { settled = true; reject(e); } else onUpdate({ error: e.message || String(e) }); });
   });
 }
