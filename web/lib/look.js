@@ -1,6 +1,5 @@
 // Apariencia: lo elegido en Ajustes se pasa a la página como atributos y variables, y los estilos hacen el resto.
 import { h, webUrl } from './dom.js';
-import { onTv } from './http.js';
 import { pref } from './store.js';
 
 export const LOOKS = [['nemo', 'Nemo'], ['oled', 'OLED'], ['cristal', 'Cristal'], ['clasico', 'Clásico']];
@@ -8,7 +7,7 @@ export const WIDTHS = [[.7, 'Compacto'], [.8, 'Denso'], [.9, 'Estándar'], [1, '
 export const RADII = [[0, 'Recto'], [6, 'Sutil'], [10, 'Clásico'], [16, 'Redondeado'], [26, 'Cápsula']];
 export const FONDOS = [['normal', 'Normal', 'La imagen, sin nada más.'], ['cine', 'Cinematográfico', 'La imagen, difuminada detrás de toda la página.'], ['color', 'Color dominante', 'La página toma el color principal de la imagen.']];
 export const tall = () => { const v = pref('card.shape', 'tema'); return v === 'vertical' || (v === 'tema' && pref('look', 'nemo') === 'clasico'); };
-export const side = () => !onTv && pref('bar.pos', 'arriba') === 'lado';
+export const side = () => pref('bar.pos', 'arriba') === 'lado';
 
 export function look() {
   const d = document.documentElement, s = d.style;
