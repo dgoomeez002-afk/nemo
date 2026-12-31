@@ -656,7 +656,7 @@ async function playAddonMagnet(stream, title, vid, sub) {
     const files = await ad.magnetFiles(magnet.id);
     if (!files.length) throw new Error('El torrent está listo, pero no contiene archivos de vídeo compatibles.');
     let file = files[0];
-    if (Number.isInteger(stream.fileIdx) && files[stream.fileIdx]) file = files[stream.fileIdx];
+    if (Number.isInteger(stream.fileIdx) && files.some(f => f.index === stream.fileIdx)) file = files.find(f => f.index === stream.fileIdx);
     else if (files.length > 1) {
       const choice = prompt('Selecciona el vídeo escribiendo su número:\n' + files.map((f, i) => (i + 1) + '. ' + f.name).join('\n'), '1');
       if (choice === null) return;
