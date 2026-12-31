@@ -6,9 +6,26 @@ const all = () => [...([...document.querySelectorAll('.overlay')].pop() || docum
 
 // on.focus(el) puede encargarse del desplazamiento; on.edge(tecla, el) actúa cuando no hay nada más allá.
 export const on = {};
+// Con pulsaciones seguidas se salta directo a cada sitio: una animación reiniciada en cada pulsación nunca llega y el foco se pierde de vista.
+let last = 0, quick = false, rest = 0, painting = false;
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+export const glide = () => quick || still.matches ? 'auto' : 'smooth';
+export const rapid = () => quick;
+const inView = e => { const r = e.getBoundingClientRect(); return r.bottom > 40 && r.top < innerHeight - 40 && r.right > 0 && r.left < innerWidth; };
 export function move(key) {
+  const t = performance.now(); quick = t - last < 280; last = t; clearTimeout(rest);
+  const done = step(key);
+  // Al parar, se comprueba que lo enfocado se ve; si algo cortó el desplazamiento, se termina.
+  rest = setTimeout(function settle() { const e = document.activeElement; quick = false; if (!e || e === document.body || e.closest('.overlay') || inView(e)) return; quick = true; if (!on.focus?.(e)) e.scrollIntoView({ block: 'center', inline: 'center' }); quick = false; }, 420);
+  return done;
+}
+function step(key) {
   if (on.step?.(key, document.activeElement)) return true;
-  const [dx, dy] = DIR[key], cur = document.activeElement, els = all();
+  const [dx, dy] = DIR[key], cur = document.activeElement, line = dx && cur?.closest('.shelf .row');
+  if (line) { // dentro de una fila basta con el vecino, sin medir toda la pantalla
+    const l = [...line.querySelectorAll(SEL)], to = l[l.indexOf(cur) + dx]; if (to) { land(to); return true; }
+  }
+  const els = all();
   if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
   const a = cur.getBoundingClientRect(); let best, score = Infinity;
   // Arriba y abajo no saltan de columna: ni en Ajustes, ni al editar un perfil, ni en la ficha.
@@ -36,10 +53,12 @@ export function move(key) {
     }
   }
   if (!best) return !!on.edge?.(key, cur);
+  land(best); return true;
+}
+function land(best) {
   best.focus({ preventScroll: true });
-  if (on.focus?.(best)) return true;
-  best.scrollIntoView({ block: best.closest('#bar') ? 'nearest' : 'center', inline: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-  return true;
+  if (on.focus?.(best)) return;
+  best.scrollIntoView({ block: best.closest('#bar') ? 'nearest' : 'center', inline: 'center', behavior: glide() });
 }
 // En la tele un campo solo se edita al pulsar OK encima: pasar por él no abre el teclado.
 export const guard = root => { if (native?.keyboard) root.querySelectorAll('input:not([readonly]):not([type=range]):not([type=color])').forEach(i => { if (i !== document.activeElement) i.readOnly = true; }); };
@@ -50,6 +69,9 @@ export function start() {
     if (e.target.closest?.('video')) return;
     if (e.key in DIR && !e.altKey && !e.ctrlKey && !e.metaKey) {
       if (el?.matches('select') || (el?.matches('[type=range]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || (text && !el.readOnly && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) return;
+      // Tecla mantenida: una por fotograma, para que un aparato lento no acumule pulsaciones y siga moviéndose al soltar.
+      if (e.repeat && painting) return e.preventDefault();
+      painting = true; requestAnimationFrame(() => { painting = false; });
       if (move(e.key)) e.preventDefault();
     } else if (e.key === 'Enter' && text && native?.keyboard && el.readOnly) {
       e.preventDefault(); el.readOnly = false; el.blur(); el.focus(); native.keyboard();

@@ -48,7 +48,7 @@ export async function meta(type, id) {
       const vids = (m.videos || []).map(v => ({ id: v.id, season: v.season ?? 1, episode: v.episode ?? v.number, title: v.title || v.name, overview: v.overview || v.description, thumbnail: v.thumbnail, released: (v.released || '').slice(0, 10) }));
       const ns = [...new Set(vids.map(v => v.season))].sort((x, y) => (x || 999) - (y || 999));
       return { ...item(m), id, type, streamId: m.behaviorHints?.defaultVideoId || id, genres: (m.genres || []).slice(0, 3), runtime: m.runtime || '', rating: m.imdbRating || '',
-        seasons: vids.length ? ns.map(n => ({ n, name: n ? 'Temporada ' + n : 'Especiales' })) : null,
+        seasons: vids.length ? ns.map(n => ({ n, name: n ? 'Temporada ' + n : 'Especiales', count: vids.filter(v => v.season === n).length })) : null,
         loadSeason: async n => vids.filter(v => v.season === n).sort((x, y) => x.episode - y.episode) };
     } catch { /* prueba el siguiente */ }
   }

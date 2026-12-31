@@ -82,7 +82,7 @@ export function setTracks(id, v) { const all = read(own('tracks'), {}), old = al
 
 // ---------- copia de los perfiles, para otro aparato ----------
 // No lleva claves, cuentas ni addons. El tamaño de la interfaz es de cada aparato y tampoco va.
-const PARTS = ['list', 'progress', 'prefs', 'tracks'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const PARTS = ['list', 'progress', 'prefs', 'tracks', 'seen'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
 export function dump() {
   const data = {};
   for (const { id } of profiles()) {
@@ -104,7 +104,8 @@ export function checkDump(o) {
     const d = o.data[id || '-'] || {}, obj = v => plainObject(v) ? v : {};
     data[id || '-'] = { list: (Array.isArray(d.list) ? d.list : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000),
       progress: Object.fromEntries(Object.entries(obj(d.progress)).filter(([, x]) => plainObject(x) && x.pos >= 0 && x.dur > 0 && x.at > 0).slice(0, 400)),
-      prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))) };
+      prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))),
+      seen: Object.fromEntries(Object.entries(obj(d.seen)).filter(([, v]) => plainObject(v)).slice(0, 1000).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([, x]) => x === 0 || x === 1))])) };
   }
   return { nemo: 1, profiles: people, data };
 }
@@ -129,8 +130,16 @@ export function saveProgress(key, info, pos, dur) {
   if (!key || !(pos > 5) || !(dur > 0) || !isFinite(dur)) return;
   const all = read(own('progress'), {});
   all[key] = { ...info, key, pos, dur, done: pos / dur > 0.93, at: Date.now() };
+  if (all[key].done && info?.type === 'series') setSeen(info.id, [key], true, false);
   const keep = Object.values(all).sort((a, b) => b.at - a.at).slice(0, 400);
   write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x])));
+}
+// Episodios vistos por serie: 1 visto, 0 marcado a mano como no visto. Lo marcado manda sobre lo reproducido.
+export const seenOf = id => { const m = read(own('seen'), {})[id] || {}; return vid => vid in m ? !!m[vid] : !!progress(vid)?.done; };
+export const seenCount = (id, season) => Object.entries(read(own('seen'), {})[id] || {}).filter(([k, v]) => v && Number(k.split(':').at(-2)) === season).length;
+export function setSeen(id, vids, on, clear = true) {
+  const all = read(own('seen'), {}), m = all[id] ||= {}; for (const v of vids) m[v] = on ? 1 : 0; write(own('seen'), all);
+  if (clear) { const p = read(own('progress'), {}); for (const v of vids) delete p[v]; write(own('progress'), p); } // deja de salir en Seguir viendo
 }
 export function dropProgress(key) { const a = read(own('progress'), {}); delete a[key]; write(own('progress'), a); }
 // Sale de Inicio pero conserva el punto; al volver a verlo se guarda de nuevo sin la marca.
@@ -145,7 +154,7 @@ export function following() {
   const seen = new Set(), all = [...recent().filter(x => x.type === 'series'), ...myList().filter(x => x.type === 'series')];
   return all.filter(x => String(x.id).startsWith('tmdb:') && !seen.has(x.id) && seen.add(x.id)).slice(0, 20).map(({ type, id, title, year, poster, background, thumb }) => ({ type, id, title, year, poster, background, thumb }));
 }
-export const opened = (id, label) => recent().some(x => x.id === id && String(x.sub || '').split(' · ')[0] === label);
+export const opened = (id, label) => { const [, s, e] = /^T(\d+) E(\d+)$/.exec(label) || []; return Object.entries(read(own('seen'), {})[id] || {}).some(([k, v]) => v && k.endsWith(`:${s}:${e}`)) || recent().some(x => x.id === id && String(x.sub || '').split(' · ')[0] === label); };
 export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
 export const setPref = (k, v) => write(own('prefs'), { ...read(own('prefs'), {}), [k]: v });
 export const lastOf = id => recent().find(x => x.id === id);
