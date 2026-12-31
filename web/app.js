@@ -125,8 +125,8 @@ function lazyShelf(name, load, mine, up, draw = card) {
 }
 // Qué se ve en Inicio: se elige en Ajustes › Personalización.
 const LISTS = ['trend', 'pmovie', 'pseries', 'tmovie', 'tseries'];
-const HOME = [['cats', 'Categorías'], ['watching', 'Seguir viendo'], ['fresh', 'Episodios nuevos'], ['lista', 'Favoritos'], ['worlds', 'Universos'], ['top10', 'Top 10 de hoy'], ['similar', 'Porque viste…'], ['trec', 'Recomendadas para ti (Trakt)'], ['tmes', 'Más vistas este mes (Trakt)'],
-  ['trend', 'Tendencias de la semana'], ['pmovie', 'Películas populares'], ['pseries', 'Series populares'], ['tmovie', 'Películas mejor valoradas'], ['tseries', 'Series mejor valoradas'], ['addons', 'Filas de tus addons']];
+const HOME = [['cats', 'Categorías', 'Botones para ir a cada género'], ['watching', 'Seguir viendo', 'Lo que has dejado a medias'], ['fresh', 'Episodios nuevos', 'De las series que sigues'], ['lista', 'Favoritos', 'Lo que has marcado con el corazón'], ['worlds', 'Universos', 'Marvel, Pixar, Star Wars…'], ['top10', 'Top 10 de hoy', 'Lo más visto hoy en TMDB'], ['similar', 'Porque viste…', 'Títulos parecidos a lo último que has visto'], ['trec', 'Recomendadas para ti (Trakt)', 'Según tu cuenta de Trakt'], ['tmes', 'Más vistas este mes (Trakt)', 'Las que más ve la gente en Trakt'],
+  ['trend', 'Tendencias de la semana', 'Películas y series que suben esta semana'], ['pmovie', 'Películas populares', 'Las que más se buscan ahora'], ['pseries', 'Series populares', 'Las que más se buscan ahora'], ['tmovie', 'Películas mejor valoradas', 'Las de mejor nota de siempre'], ['tseries', 'Series mejor valoradas', 'Las de mejor nota de siempre'], ['addons', 'Filas de tus addons', 'Los catálogos que traen tus addons']];
 const HOMEKID = [...HOME.filter(([id]) => ['cats', 'watching', 'fresh', 'lista', 'worlds', 'similar'].includes(id)), ['popular', 'Películas y series para tu edad']];
 const shows = id => store.pref('home.' + id, LISTS.includes(id) ? store.pref('home.popular', true) : true);
 // Filas en el orden elegido. Las que no están en lo guardado, porque son nuevas, van donde les toca de serie.
@@ -325,8 +325,12 @@ nav.on.focus = el => {
   s.last = el;
   const row = s.querySelector('.row'), pad = parseFloat(getComputedStyle(row).paddingLeft), box = el.closest('.resume') || el;
   row.scrollTo({ left: row.scrollLeft + box.getBoundingClientRect().left - pad, behavior: nav.glide() });
+  // La fila en la que estás y la siguiente se ven enteras; el texto del título se queda con el hueco de arriba.
+  let below = s.nextElementSibling; while (below && !below.getClientRects().length) below = below.nextElementSibling;
+  const tallest = s.offsetHeight, more = below ? Math.max(tallest, below.offsetHeight) + parseFloat(getComputedStyle(view).rowGap || 18) : 0, cut = Math.round(Math.max(200, Math.min(innerHeight * .58, innerHeight - tallest - (more || tallest + 18) - 16))), root = document.documentElement;
+  root.style.setProperty('--cut', cut + 'px'); root.classList.toggle('tight', cut < 385); root.classList.toggle('tiny', cut < 300);
   // Sin portada encima, la primera fila no puede bajar sola: se le hace sitio al texto del título.
-  let to = scrollY + s.getBoundingClientRect().top - innerHeight * .58;
+  let to = scrollY + s.getBoundingClientRect().top - cut;
   if (to < 0) { view.style.paddingTop = parseFloat(getComputedStyle(view).paddingTop) - to + 'px'; to = 0; }
   scrollTo({ top: to, behavior: nav.glide() });
   for (const e of view.children) e.classList.toggle('past', !!(e.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -1031,15 +1035,29 @@ function choose(key, name, hint, list, def, { shared, after, text } = {}) {
   return b;
 }
 // Lista que se enciende, se apaga y se ordena.
+// Lo encendido va arriba y en su orden; lo apagado, debajo. Con ratón o dedo se arrastra; con el mando, las flechas.
 function sorter(from, title, text, rows, orderKey, prefix, isOn, reset) {
   const box = h('div', { class: 'sorter' });
   const draw = (held, act) => {
-    const l = rows(); box.replaceChildren(...l.map(([id, name], i) => { const swap = d => { const ids = l.map(x => x[0]); [ids[i], ids[i + d]] = [ids[i + d], ids[i]]; store.setPref(orderKey, ids.join(',')); fresh2(); draw(id, d < 0 ? 'up' : 'down'); };
-      return h('div', { class: 'sortrow', 'data-id': id }, h('strong', {}, name), h('button', { class: 'round', 'data-act': 'up', 'aria-label': 'Subir ' + name, 'aria-disabled': i ? null : 'true', onclick: () => i && swap(-1) }, icon('up')), h('button', { class: 'round', 'data-act': 'down', 'aria-label': 'Bajar ' + name, 'aria-disabled': i < l.length - 1 ? null : 'true', onclick: () => i < l.length - 1 && swap(1) }, icon('down')),
-        h('button', { class: 'switch', role: 'switch', 'data-act': 'on', 'aria-label': name, 'aria-checked': String(isOn(id)), onclick: e => { const v = !isOn(id); store.setPref(prefix + id, v); fresh2(); e.currentTarget.setAttribute('aria-checked', String(v)); } }, h('i', {}))); }));
-    if (held) box.querySelector(`[data-id="${held}"] [data-act=${act}]`)?.focus({ preventScroll: true });
+    const l = rows(), on = l.filter(x => isOn(x[0])), off = l.filter(x => !isOn(x[0])), save = (a, b = off.map(x => x[0])) => { store.setPref(orderKey, [...a, ...b].join(',')); fresh2(); }, ids = on.map(x => x[0]);
+    const row = ([id, name, note], i, live) => {
+      const swap = d => { const a = [...ids]; [a[i], a[i + d]] = [a[i + d], a[i]]; save(a); draw(id, d < 0 ? 'up' : 'down'); }, arrow = (d, act, word, ok) => h('button', { class: 'round arrow', 'data-act': act, 'aria-label': word + ' ' + name, 'aria-disabled': ok ? null : 'true', onclick: () => ok && swap(d) }, icon(act));
+      const el = h('div', { class: 'sortrow' + (live ? '' : ' off'), 'data-id': id }, live ? h('button', { class: 'grip', 'data-act': 'grip', title: 'Arrastra para mover', 'aria-label': 'Mover ' + name, onpointerdown: grab }, icon('grip')) : h('span', {}), h('span', {}, h('strong', {}, name), note ? h('small', {}, note) : null), live ? arrow(-1, 'up', 'Subir', i > 0) : null, live ? arrow(1, 'down', 'Bajar', i < on.length - 1) : null,
+        h('button', { class: 'switch', role: 'switch', 'data-act': 'on', 'aria-label': name, 'aria-checked': String(live), onclick: () => { store.setPref(prefix + id, !live); live ? save(ids.filter(x => x !== id), [id, ...off.map(x => x[0])]) : save([...ids, id], off.map(x => x[0]).filter(x => x !== id)); draw(id, 'on'); } }, h('i', {})));
+      function grab(e) {
+        if (e.button) return; e.preventDefault(); const grip = e.currentTarget, list = el.parentElement, body = box.closest('.dbody'); grip.setPointerCapture(e.pointerId); el.classList.add('held');
+        const go2 = m => { const y = m.clientY, b = body.getBoundingClientRect(); if (y > b.bottom - 50) body.scrollTop += 12; else if (y < b.top + 50) body.scrollTop -= 12; const mid = x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+          for (let n; (n = el.nextElementSibling) && y > mid(n);) el.before(n); for (let p; (p = el.previousElementSibling) && y < mid(p);) el.after(p); }; // se mueve la vecina: mover la arrastrada soltaría el puntero
+        const end = () => { for (const [n, f] of [['pointermove', go2], ['lostpointercapture', end]]) grip.removeEventListener(n, f); el.classList.remove('held'); save([...list.children].map(x => x.dataset.id)); draw(id, 'grip'); };
+        grip.addEventListener('pointermove', go2); grip.addEventListener('lostpointercapture', end);
+      }
+      return el;
+    };
+    const body = box.closest('.dbody'), y = body?.scrollTop; box.replaceChildren(h('h3', {}, `Se ven · ${on.length}`), on.length ? h('div', { class: 'sortlist' }, on.map((x, i) => row(x, i, true))) : h('p', {}, 'Ninguna. Enciende alguna de abajo.'), off.length ? h('h3', {}, `Ocultas · ${off.length}`) : '', off.length ? h('div', { class: 'sortlist' }, off.map((x, i) => row(x, i, false))) : ''); if (body) body.scrollTop = y;
+    if (held) { const r = box.querySelector(`[data-id="${held}"]`); (r?.querySelector(`[data-act=${act}]`) || r?.querySelector('button'))?.focus({ preventScroll: true }); if (act === 'on' && tv) r?.scrollIntoView({ block: 'nearest' }); }
   };
-  draw(); drawer(from, title, text, box, h('button', { onclick: () => { reset(); fresh2(); draw(); box.querySelector('button').focus(); } }, 'Como al principio'));
+  draw(); drawer(from, title, text, box, h('button', { onclick: () => { reset(); fresh2(); draw(); } }, 'Como al principio'));
+  if (tv) box.querySelector('.arrow,.switch')?.focus({ preventScroll: true }); else box.querySelector('.switch')?.focus({ preventScroll: true });
 }
 const look3 = k => h('span', { class: 'mock home ' + k }, h('span', {}, h('i', {}), k === 'u' ? h('em', {}, Array.from({ length: 6 }, () => h('b', {}))) : null), h('span', {}, Array.from({ length: 6 }, () => h('b', {}))));
 // Miniatura de cada tema.
@@ -1148,9 +1166,9 @@ function settings(mine, part) {
       phoneWide ? [sw('hover.on', 'Vista previa al pasar el ratón', 'Una ficha más grande al dejar el ratón sobre una carátula.', false), choose('hover.wait', 'Espera de la vista previa', 'Cuánto hay que dejar el ratón encima.', [[.5, 'Medio segundo'], [1, '1 segundo'], [2, '2 segundos'], [3, '3 segundos']], 1),
         kid ? null : [sw('hover.trailer', 'Tráiler en la vista previa', 'Si hay uno disponible.', false), sw('hover.sound', 'Tráiler con sonido', 'Apagado, suena en silencio.', false), choose('hover.from', 'Dónde empieza el tráiler', 'Para saltarse los rótulos del principio.', [[0, 'Desde el principio'], [5, 'A los 5 segundos'], [10, 'A los 10 segundos'], [20, 'A los 20 segundos'], [30, 'A los 30 segundos']], 0)]] : null,
       tv ? null : lin('Icono de la app', native?.desk ? 'El de la ventana de Nemo.' : hand ? 'En el móvil Android se queda el original.' : 'El que se pone al añadir Nemo a la pantalla de inicio.', () => ICONSET.find(x => x[0] === store.shared('icon', ''))?.[1], b => drawer(b, 'Icono de la app', hand ? 'Android no deja cambiarlo sin perder el acceso directo: aquí solo cambia dentro de la app.' : native?.desk ? 'Cambia el de la ventana y la barra de tareas mientras está abierto.' : 'En el iPhone, elígelo y después vuelve a añadir Nemo a la pantalla de inicio.', h('div', { class: 'iconset' }, ICONSET.map(([id, n]) => h('button', { 'aria-pressed': String(store.shared('icon', '') === id), onclick: e => { store.setShared('icon', id); appIcon(); b.paint(); [...e.currentTarget.parentElement.children].forEach(x => x.setAttribute('aria-pressed', String(x === e.currentTarget))); } }, h('img', { src: iconFile(id), alt: '' }), n))))))],
-    inicio: ['Inicio', () => lines(portada(), lin('Filas del Inicio', 'Enciende, apaga y ordena las filas de este perfil.', null, b => sorter(b, 'Filas del Inicio', 'Las flechas suben o bajan cada fila.', homeRows, 'home.order', 'home.', shows, () => { for (const [id] of [...HOME, ...HOMEKID]) store.setPref('home.' + id, undefined); store.setPref('home.order', ''); })), !hasKeys ? null : lin('Universos', 'Cuáles salen y en qué orden: Marvel, Star Wars, Pixar…', () => { const l = WORLDORDER(); return l.filter(w => worldOn(w.id)).length + ' de ' + l.length; }, b => { sorter(b, 'Universos', 'Enciende los que quieras ver. Las flechas cambian el orden.', () => WORLDORDER().map(w => [w.id, w.name]), 'world.order', 'world.', worldOn, () => { for (const w of tmdb.WORLDS) store.setPref('world.' + w.id, undefined); store.setPref('world.order', ''); }); popup.done = () => b.paint(); }), kid || !hasKeys ? null : genresRow(),
+    inicio: ['Inicio', () => lines(portada(), lin('Filas del Inicio', 'Enciende, apaga y ordena las filas de este perfil.', null, b => sorter(b, 'Filas del Inicio', tv ? 'Las flechas suben o bajan cada fila.' : 'Arrastra por los puntos para cambiar el orden.', homeRows, 'home.order', 'home.', shows, () => { for (const [id] of [...HOME, ...HOMEKID]) store.setPref('home.' + id, undefined); store.setPref('home.order', ''); })), !hasKeys ? null : lin('Universos', 'Cuáles salen y en qué orden: Marvel, Star Wars, Pixar…', () => { const l = WORLDORDER(); return l.filter(w => worldOn(w.id)).length + ' de ' + l.length; }, b => { sorter(b, 'Universos', 'Enciende los que quieras ver y ponlos en tu orden.', () => WORLDORDER().map(w => [w.id, w.name]), 'world.order', 'world.', worldOn, () => { for (const w of tmdb.WORLDS) store.setPref('world.' + w.id, undefined); store.setPref('world.order', ''); }); popup.done = () => b.paint(); }), kid || !hasKeys ? null : genresRow(),
       sw('home.endless', 'Catálogo infinito', 'Las filas siguen cargando títulos al llegar al final.', false), sw('home.out', 'Solo lo ya estrenado', 'Oculta películas y series que aún no han salido.', false), kid ? null : [sw('home.kind', 'Tipo en las filas de addons', 'Pone «Películas» o «Series» junto al nombre.', false), sw('onlyPlayable', 'Ocultar películas sin fuentes', 'Si abres una y ningún addon tiene nada, deja de salir durante 12 horas.', true)], tv || kid ? null : sw('hero.trailer', 'Tráiler en la portada', 'Sin sonido, si hay uno disponible.', false))],
-    ficha: ['Ficha', () => lines(lin('Apartados de la ficha', 'Reparto, tráileres, detalles, colección…', null, b => sorter(b, 'Apartados de la ficha', 'Las flechas suben o bajan cada apartado.', () => ordered(kid ? PARTS.filter(x => !['trailers', 'comentarios'].includes(x[0])) : PARTS, 'page.order'), 'page.order', 'page.', id => store.pref('page.' + id, true), () => { for (const [id] of PARTS) store.setPref('page.' + id, undefined); store.setPref('page.order', ''); })),
+    ficha: ['Ficha', () => lines(lin('Apartados de la ficha', 'Reparto, tráileres, detalles, colección…', null, b => sorter(b, 'Apartados de la ficha', tv ? 'Las flechas suben o bajan cada apartado.' : 'Arrastra por los puntos para cambiar el orden.', () => ordered(kid ? PARTS.filter(x => !['trailers', 'comentarios'].includes(x[0])) : PARTS, 'page.order'), 'page.order', 'page.', id => store.pref('page.' + id, true), () => { for (const [id] of PARTS) store.setPref('page.' + id, undefined); store.setPref('page.order', ''); })),
       sw('page.tabs', 'Apartados en pestañas', 'Una fila de botones para pasar de uno a otro.', false), sw('page.rate', 'Nota de los títulos', 'La de TMDB.', true), choose('page.eprate', 'Nota de los episodios', 'La de TMDB.', [['ver', 'Mostrar'], ['vistos', 'Solo en los vistos'], ['no', 'Ocultar']], 'ver'),
       choose('page.eps', 'Episodios', 'Cómo se ven en la ficha de una serie.', [['lista', 'Lista', 'Uno debajo de otro, con su sinopsis'], ['tarjetas', 'Tarjetas', 'Con la imagen grande']], 'lista'), sw('page.blur', 'Difuminar los no vistos', 'La imagen de los episodios que no has visto, para no destripar nada.', false), sw('page.shuffle', 'Episodio al azar', 'Un botón para ver cualquiera de la serie.', false), tv || kid ? null : sw('page.trailer', 'Tráiler en la cabecera', 'Sin sonido, detrás de la ficha.', false))],
     reproduccion: ['Reproducción', () => lines(tv ? sw('play.rate', 'Igualar frecuencia de imagen', 'La tele cambia a la del vídeo para que el movimiento sea más suave. Puede verse negro un segundo al empezar.', false) : null, sw('play.thumbs', 'Miniaturas en la barra de tiempo', 'Imágenes del vídeo al buscar un punto.', true), choose('play.back', 'Retroceder al reanudar', 'Vuelve un poco atrás al seguir viendo algo.', [[0, 'No'], [5, '5 segundos'], [10, '10 segundos'], [20, '20 segundos'], [30, '30 segundos']], 0),
@@ -1243,14 +1261,14 @@ function settings(mine, part) {
   }
   if (kid) for (const k of Object.keys(panels)) if (!['apariencia', 'inicio', 'ficha', 'reproduccion', 'audio', 'sistema'].includes(k)) delete panels[k];
   part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema' }[part] || part; if (!panels[part]) part = 'apariencia';
-  const hintLine = h('p', { class: 'hintline', 'aria-hidden': 'true' }), panel = h('div', { class: 'panel' }), hint = e => { const t = e.target.closest?.('[data-hint]')?.dataset.hint; if (t != null) hintLine.textContent = t; }; panel.addEventListener('focusin', hint); panel.addEventListener('pointerover', hint);
+  const panel = h('div', { class: 'panel' });
   const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, name)));
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
     [...menu.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.part === id ? 'true' : 'false'));
-    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean), hintLine); hintLine.textContent = ''; if (tv) scrollTo(0, 0);
+    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); scrollTo(0, 0);
   }
-  view.replaceChildren(h('h1', {}, 'Ajustes'), h('div', { class: 'prefs' }, menu, panel));
+  view.replaceChildren(h('div', { class: 'prefs' }, h('div', { class: 'pside' }, h('h1', {}, 'Ajustes'), menu), panel));
   open(part);
 }
 
