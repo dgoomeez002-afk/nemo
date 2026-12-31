@@ -820,7 +820,7 @@ function settings(mine, part) {
   drawAddons();
   const state = h('ul', { class: 'state' }), drawState = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
-  const remote = native?.setupStart && !kid ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
+  const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   const panels = {
     personalizacion: ['Personalización', () => [h('div', { class: 'halves' }, sizable ? h('section', {}, h('h2', {}, 'Tamaño'), h('div', { class: 'swatches' }, SIZES.map(([w, name]) => h('button', { 'aria-pressed': store.pref('width', 1440) === w ? 'true' : 'false',

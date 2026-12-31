@@ -4,7 +4,8 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1 << 26 }), wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, f, ms = 40000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await f(); if (last) return last; } catch (e) { last = e.message; } await wait(500); } throw new Error('No llega: ' + what + ' (' + JSON.stringify(last) + ')'); };
 mkdirSync('capturas', { recursive: true }); const shot = n => writeFileSync(`capturas/${n}.png`, adb('exec-out', 'screencap', '-p'));
-adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS'); await wait(8000);
+// El inicio de este emulador se bloquea y se queda con los toques: se cierra, y se espera a que Nemo esté delante.
+await wait(8000);
 adb('shell', 'am', 'start', '-W', '-n', 'app.nemo.tv/.MainActivity');
 const page = await until('la interfaz', async () => { adb('forward', 'tcp:9222', 'localabstract:webview_devtools_remote_' + adb('shell', 'pidof', 'app.nemo.tv').toString().trim()); return (await (await fetch('http://127.0.0.1:9222/json')).json()).find(p => p.url.includes('appassets')); }, 120000);
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
@@ -13,9 +14,11 @@ const send = (method, params = {}) => new Promise(r => { w4.set(++id, r); ws.sen
 const js = async e => { const r = (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
 const ok = (n, v) => { console.log((v ? 'BIEN  ' : 'MAL   ') + n); if (!v) process.exitCode = 1; };
 const tap = async sel => { const [x, y] = JSON.parse(await js(`(e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return JSON.stringify([(r.x+r.width/2)*devicePixelRatio,(r.y+r.height/2)*devicePixelRatio])})(${sel})`)); const top = TOP; adb('shell', 'input', 'tap', String(Math.round(x)), String(Math.round(y + top))); await wait(900); };
+const front = () => adb('shell', 'dumpsys', 'window').toString().match(/mCurrentFocus=.*/)?.[0] || '';
+await until('que Nemo esté delante', async () => { if (front().includes('app.nemo.tv')) return 1; adb('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher'); adb('shell', 'am', 'start', '-n', 'app.nemo.tv/.MainActivity'); await wait(4000); return 0; }, 90000);
 await send('Runtime.enable'); await until('la app', () => js("!!document.querySelector('nav')")); await wait(3000);
 // Alto de la barra de estado, para tocar donde toca.
-const real = +/(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size').toString())[2]; let TOP = +(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(adb('shell', 'dumpsys', 'window').toString())?.[1] || 0);
+const real = +/(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size').toString())[2]; let TOP = +(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(adb('shell', 'dumpsys', 'window').toString())?.[1] || 0) || Math.round(24 * await js('devicePixelRatio'));
 console.log('WebView', await js('navigator.userAgent'), 'ancho', await js('innerWidth'), 'alto', await js('innerHeight'), 'pantalla', real, 'barra', TOP);
 ok('sabe que es un móvil', await js("NemoNative.phone()&&!document.documentElement.classList.contains('tv')&&!document.documentElement.classList.contains('tele')"));
 ok('escala de móvil (' + await js('innerWidth') + ' puntos)', await js('innerWidth>320&&innerWidth<520'));

@@ -335,7 +335,7 @@ export function play(media) {
   function close(moving) {
     if (closed) return;
     if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
-    const stay = screen && !s.ended && !s.error && !s.stopped && !store.kid(); engine.destroy(!!screen && (moving || stay)); dropEye(); if (!moving) native?.screen?.(false);
+    document.querySelector('.castpop')?.back(); const stay = screen && !s.ended && !s.error && !s.stopped && !store.kid(); engine.destroy(!!screen && (moving || stay)); dropEye(); if (!moving) native?.screen?.(false);
     if (!moving && stay) showBar(x => play({ ...x.media, carry: { speed, sleep: 0, sleepAt: 0, fit, cast: x.device, attached: true } }));
     if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
