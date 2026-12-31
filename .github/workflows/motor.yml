@@ -54,4 +54,5 @@ jobs:
         working-directory: desktop
       - run: |
           ls -la desktop/dist/*.dmg; hdiutil attach -quiet -mountpoint /tmp/nemo desktop/dist/*.dmg; cp -R /tmp/nemo/Nemo.app /tmp/Nemo.app; codesign -dv /tmp/Nemo.app 2>&1 | head -5; codesign --verify --deep /tmp/Nemo.app && echo "BIEN  firma"; file /tmp/Nemo.app/Contents/Resources/ffmpeg/ffmpeg
+          F=/tmp/Nemo.app/Contents/Resources/ffmpeg/ffmpeg; for a in '' '-hwaccel auto'; do echo "BIEN  prueba [$a]"; ( $F -hide_banner -loglevel info -nostdin -t 20 $a -i v/m2.mkv -an -vf "scale=-2:'min(1080,ih)',format=nv12" -c:v h264_videotoolbox -allow_sw 1 -realtime 1 -b:v 9M -g 48 -y /tmp/o.mp4 2>&1 & p=$!; sleep 60; kill -9 $p 2>/dev/null; true ) | tr '\r' '\n' | tail -6 | sed 's/^/BIEN  /'; done
           node tests/pc/motor.mjs /tmp/Nemo.app/Contents/MacOS/Nemo -- v
