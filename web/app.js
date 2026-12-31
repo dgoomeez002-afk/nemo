@@ -947,8 +947,13 @@ function pair(mine, changed, ready) {
 const PHONE = 'https://dgoomeez002-afk.github.io/nemo/#/enlazar/';
 // Página del móvil: lo que se escribe aquí se guarda en el otro aparato.
 async function linkPage(mine, id = '', code = '') {
-  if (!/^nemo-[a-z2-9]{20}$/.test(id) || !/^[\w-]{43}$/.test(code)) return view.replaceChildren(note('Ese enlace no vale', 'Vuelve a pulsar «Hacerlo con el móvil» en el otro aparato.', link('#/', 'Ir al inicio', 'main')));
+  const here2 = id === 'aqui'; if (here2 && store.kid()) return go('#/'); // desde el propio móvil: la misma página, guardando aquí
+  if (!here2 && !/^nemo-[a-z2-9]{20}$/.test(id) || !here2 && !/^[\w-]{43}$/.test(code)) return view.replaceChildren(note('Ese enlace no vale', 'Vuelve a pulsar «Hacerlo con el móvil» en el otro aparato.', link('#/', 'Ir al inicio', 'main')));
   let line = null; view.replaceChildren(busy('Conectando con el otro aparato…'));
+  if (here2) {
+    pair(mine, () => {}, 'aqui'); const me = Object.assign(pairing, { line: { stop() {} }, n: 0, out: new Map() });
+    line = { alive: () => true, stop() {}, ask: (action, value) => new Promise((ok, ko) => { const k = ++me.n; me.out.set(k, t => { const o = JSON.parse(t); o.error ? ko(new Error(o.error)) : ok(o); }); globalThis.__remote(k, JSON.stringify({ action, value })); }) };
+  }
   const connect = async () => { if (line?.alive()) return line; const l = await enlace.join(id, code); if (mine !== turn) { l.stop(); throw new Error('Cancelado.'); } return line = l; };
   const ask = async (a, v) => (await connect()).ask(a, v); let s; try { s = await ask('state'); } catch (e) { if (mine === turn) view.replaceChildren(note('No se ha podido conectar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Ir al inicio'))); return; } if (mine !== turn) return;
   const list = h('p', {}), tm = h('p', {}), adText = h('p', {}), adGo = h('button', { class: 'main' }, 'Conectar AllDebrid');
@@ -956,8 +961,8 @@ async function linkPage(mine, id = '', code = '') {
   const form = (label, attrs, text, action, said) => { const input = h('input', { 'aria-label': label, placeholder: label, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs }), b = h('button', { class: 'main' }, text);
     return h('form', { class: 'line', onsubmit: async e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; b.disabled = true; try { s = await ask(action, v); input.value = ''; show(); toast(said(s)); } catch (x) { toast(x.message); } b.disabled = false; } }, input, b); };
   adGo.onclick = async () => { adGo.disabled = true; try { const p = await ask('alldebrid'); adText.replaceChildren('Confirma este código en la web de AllDebrid: ', h('strong', { class: 'code' }, p.pin)); adGo.replaceWith(h('a', { class: 'btn main', href: webUrl(p.url) || 'https://alldebrid.com/pin/', target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar')); } catch (x) { toast(x.message); adGo.disabled = false; } };
-  view.replaceChildren(h('div', { class: 'stack linkpage' }, h('h1', {}, 'Configurar el otro Nemo'), h('p', {}, 'Lo que pongas aquí se guarda allí al momento.'),
-    twoUp() ? null : h('div', { class: 'actions' }, h('button', { onclick: async () => { try { await navigator.clipboard.writeText(PHONE + id + '/' + code); toast('Enlace copiado. Ábrelo en el móvil.'); } catch { toast('No se ha podido copiar. Cópialo de la barra de direcciones.'); } } }, icon('paste'), 'Copiar el enlace para el móvil')),
+  view.replaceChildren(h('div', { class: 'stack linkpage' }, h('h1', {}, here2 ? 'Configurar Nemo' : 'Configurar el otro Nemo'), h('p', {}, here2 ? 'Todo en una sola página. Se guarda en este aparato.' : 'Lo que pongas aquí se guarda allí al momento.'),
+    here2 || twoUp() ? null : h('div', { class: 'actions' }, h('button', { onclick: async () => { try { await navigator.clipboard.writeText(PHONE + id + '/' + code); toast('Enlace copiado. Ábrelo en el móvil.'); } catch { toast('No se ha podido copiar. Cópialo de la barra de direcciones.'); } } }, icon('paste'), 'Copiar el enlace para el móvil')),
     h('section', {}, h('h2', {}, 'Addons'), list, form('https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', 'addon', x => x.added + ' añadido.')),
     h('section', {}, h('h2', {}, 'TMDB'), tm, h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'), form('Clave de TMDB', { type: 'password' }, 'Guardar', 'tmdb', () => 'TMDB conectado.')),
     h('section', {}, h('h2', {}, 'AllDebrid'), adText, adGo)));
@@ -1169,7 +1174,7 @@ function settings(mine, part) {
   const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
   const mobile = remote ? h('div', { class: 'mini' }, qr(remote + '#addons'), h('p', {}, 'Escanéalo con el móvil…')) : null;
   // En el PC y en el navegador, el botón con el enlace para hacerlo con el móvil. La dirección es PHONE.
-  const byPhone = () => !tv && !hand && !kid && !twoUp() && enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
+  const byPhone = () => tv || kid ? null : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), 'Hacerlo con el móvil') : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }
