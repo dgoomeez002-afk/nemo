@@ -1,10 +1,6 @@
 Novedades
-- En la tele ya se pueden cambiar el tamaño de la portada, los universos al lado, el menú arriba o en el lateral y su estilo.
-- En el móvil, la barra de abajo puede llevar solo iconos.
-
-Mejoras
-- Ajustes en el móvil: los apartados a la izquierda, siempre a la vista, y sus opciones a la derecha, como en el PC.
-- Cada apartado de Ajustes lleva su dibujo.
+- Logo nuevo en todas las versiones, y también en los iconos de colores.
+- Instalador para Windows: Nemo-Instalar.exe. Queda como cualquier programa, con acceso directo en el escritorio y en el menú Inicio, y se actualiza solo.
 
 Arreglos
-- Con el menú en el lateral, la carátula elegida ya no se queda debajo.
+- En el PC, sin instalar, ya no se acumulan archivos con la versión en el nombre al actualizar.
