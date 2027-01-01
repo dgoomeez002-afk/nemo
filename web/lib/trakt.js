@@ -6,19 +6,22 @@ const API = 'https://api.trakt.tv', OOB = 'urn:ietf:wg:oauth:2.0:oob';
 const mine = () => secret('trakt') || {};
 export const ready = () => !!mine().id && !kid();
 export const linked = () => !!mine().token && !kid();
-async function call(path, { body, auth, id = mine().id } = {}) {
+export async function call(path, { body, auth, method, id = mine().id } = {}) {
   const headers = { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': id };
   if (auth) headers.Authorization = 'Bearer ' + await token();
-  const r = await http(API + path, { method: body ? 'POST' : 'GET', headers, ...(body ? { text: JSON.stringify(body) } : {}) }); let data = null; try { data = JSON.parse(r.text); } catch { /* sin contenido */ }
+  const r = await http(API + path, { method: method || (body ? 'POST' : 'GET'), headers, ...(body ? { text: JSON.stringify(body) } : {}) }); let data = null; try { data = JSON.parse(r.text); } catch { /* sin contenido */ }
   return { status: r.status, data };
 }
-const why = n => n === 401 || n === 403 ? 'Trakt no acepta esas claves.' : n === 429 ? 'Trakt pide esperar un momento.' : `Trakt: error ${n}.`;
+export const why = n => n === 401 || n === 403 ? 'Trakt no acepta esas claves.' : n === 429 ? 'Trakt pide esperar un momento.' : `Trakt: error ${n}.`;
+// El perfil que sincroniza por dónde va. La cuenta es común a todos los perfiles del aparato.
+export const owner = () => mine().who ?? null;
+export const setOwner = who => setSecret('trakt', { ...mine(), who });
 let renewing = null;
 async function token() {
   const t = mine(); if (Date.now() < t.until - 6e4) return t.token;
   renewing = renewing || call('/oauth/token', { body: { refresh_token: t.refresh, client_id: t.id, client_secret: t.secret, redirect_uri: OOB, grant_type: 'refresh_token' } }).then(async ({ status, data }) => {
     if (status === 200 && data?.access_token) { await keep(data); return data.access_token; }
-    if (status === 400 || status === 401) await setSecret('trakt', { id: t.id, secret: t.secret }); throw new Error('Vuelve a conectar Trakt en Ajustes.');
+    if (status === 400 || status === 401) await setSecret('trakt', { id: t.id, secret: t.secret, who: t.who }); throw new Error('Vuelve a conectar Trakt en Ajustes.');
   }).finally(() => { renewing = null; });
   return renewing;
 }

@@ -133,8 +133,16 @@ export function saveProgress(key, info, pos, dur) {
   if (all[key].done && info?.type === 'series') setSeen(info.id, [key], true, false);
   if (all[key].done && info?.type === 'movie' && info.id) setSeen(info.id, [info.id], true, false);
   const keep = Object.values(all).sort((a, b) => b.at - a.at).slice(0, 400);
-  write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x])));
+  write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x]))); if (globalThis.dispatchEvent) dispatchEvent(new CustomEvent('nemo:saved', { detail: all[key] }));
 }
+// Para la sincronización: todo lo empezado, marcar uno, y meter de golpe lo que llega de otro aparato.
+export const entries = () => recent();
+export function patchProgress(key, v) { const a = read(own('progress'), {}); if (a[key]) { a[key] = { ...a[key], ...v }; write(own('progress'), a); } }
+export function mergeProgress(put, hide) {
+  if (!put.length && !hide.length) return; const a = read(own('progress'), {}); for (const k of hide) if (a[k]) a[k].hidden = true; for (const x of put) a[x.key] = x;
+  write(own('progress'), Object.fromEntries(Object.values(a).sort((x, y) => y.at - x.at).slice(0, 400).map(x => [x.key, x])));
+}
+export function addSeen(l) { if (!l.length) return; const a = read(own('seen'), {}); for (const [id, vid] of l) (a[id] = a[id] || {})[vid] = 1; write(own('seen'), a); }
 // Episodios vistos por serie: 1 visto, 0 marcado a mano como no visto. Lo marcado manda sobre lo reproducido.
 export const seenOf = id => { const m = read(own('seen'), {})[id] || {}; return vid => vid in m ? !!m[vid] : !!progress(vid)?.done; };
 // El episodio más avanzado de los marcados como vistos, sin contar los especiales.

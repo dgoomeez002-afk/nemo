@@ -29,7 +29,7 @@ function ten(ahead) {
 export function play(media) {
   if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
-  const past = store.progress(media.key), from = past && !past.done ? Math.max(0, past.pos - store.pref('play.back', 0)) : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
+  const past = store.progress(media.key), from = past && !past.done && !past.est ? Math.max(0, past.pos - store.pref('play.back', 0)) : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
   let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false, started = false, waited = 0; // started: ha llegado a arrancar; waited: lo que lleva sin hacerlo
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
   ({ speed, sleep, sleepAt, fit } = { speed, sleep, sleepAt, fit, ...media.carry });
@@ -97,6 +97,8 @@ export function play(media) {
     recall();
     if (was.playing && !n.playing && !n.buffering && !live) save();
     if (was.dur !== n.dur) drawTicks();
+    // Lo que viene de otro aparato llega en porcentaje: con la duración real se afina el punto.
+    if (!was.dur && n.dur && past?.pct && !past.done) { const to = Math.max(0, n.dur * past.pct / 100 - store.pref('play.back', 0)); if (Math.abs(to - from) > 8) seek(to); }
     if (!was.dur && n.dur) wake(4000); // los controles se ven al arrancar, aunque haya tardado
     paint();
   }
