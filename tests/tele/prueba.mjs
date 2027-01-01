@@ -78,4 +78,9 @@ if (me) {
   await js("NemoNative.castCmd('stop',0,0);0"); ok('se para desde fuera', await until('que cierre', () => js("!document.querySelector('.player')")));
 }
 ok('sin errores de la interfaz ' + errors.join(' | '), !errors.length);
+// Atrás muchas veces no cierra la app: pregunta. Solo sale con «Sí».
+await js("location.hash='#/ajustes';0"); await wait(1500); adb('shell', 'input keyevent 4 4 4 4 4 4 4 4 4 4'); await wait(900);
+ok('Atrás 10 veces pregunta y no cierra: ' + await text('.pop'), (await text('.pop')).includes('salir de Nemo') && adb('shell', 'dumpsys', 'window').toString().match(/mCurrentFocus=.*/)?.[0].includes('app.nemo.tv')); shot('10-salir');
+await key('KEYCODE_DPAD_CENTER'); await wait(600); ok('«No» la deja abierta', await js("!document.querySelector('.pop')"));
+await key('KEYCODE_BACK'); await wait(600); await key('KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_CENTER'); await wait(2500); ok('«Sí» la cierra', !adb('shell', 'dumpsys', 'window').toString().match(/mCurrentFocus=.*/)?.[0].includes('app.nemo.tv'));
 process.exit();

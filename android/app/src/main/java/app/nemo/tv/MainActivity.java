@@ -184,6 +184,8 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface public boolean phone() { return phone; }
+        /** Cierra la app. La interfaz lo pregunta antes. */
+        @JavascriptInterface public void exit() { runOnUiThread(MainActivity.this::finish); }
         @JavascriptInterface public void screen(boolean on) { runOnUiThread(() -> MainActivity.this.screen(on)); }
         /** Lo copiado. Solo se lee cuando se pulsa «Pegar». */
         @JavascriptInterface public String clip() {
