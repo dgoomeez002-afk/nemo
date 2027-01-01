@@ -505,9 +505,10 @@ function filterBox(mine, out, idea) {
   }
   box.stop = () => { ask++; if (on) { on = false; f = { ...zero }; paint(); } }; box.start = () => {}; paint(); return box;
 }
+const actor = p => h('a', { class: 'actor', href: '#/persona/' + p.id }, h('span', { class: 'face' }, image(p.photo) || p.name[0]), h('strong', {}, p.name), h('small', {}, p.role));
 async function personPage(mine, id) {
   view.replaceChildren(busy('Cargando…')); const p = await tmdb.person(id); if (mine !== turn) return;
-  view.replaceChildren(h('div', { class: 'who-is' }, p.photo ? h('div', { class: 'big' }, h('span', { class: 'face' }, image(p.photo))) : null, h('h1', {}, p.name)), p.items.length ? found('Películas y series', p.items) : busy('No hay títulos que mostrar.')); if (tv) view.querySelector('.card')?.focus({ preventScroll: true });
+  view.replaceChildren(...[h('div', { class: 'who-is' }, p.photo ? h('div', { class: 'big' }, h('span', { class: 'face' }, image(p.photo))) : null, h('h1', {}, p.name)), p.items.length ? [found('Películas', p.items.filter(t => t.type === 'movie')), found('Series', p.items.filter(t => t.type === 'series'))].filter(s => s.querySelector('.card')) : busy('No hay títulos que mostrar.')].flat()); if (tv) view.querySelector('.card')?.focus({ preventScroll: true });
 }
 // De dónde sale la portada: tendencias, el Top 10, los favoritos o los catálogos elegidos.
 const heroFrom = () => !store.pref('home.hero', true) ? 'off' : store.pref('hero.src', 'auto');
@@ -584,19 +585,24 @@ function search(mine, q = '') {
     const hash = '#/buscar' + (text ? '/' + enc(text) : ''); if (mine === turn && location.hash !== hash) { history.replaceState(history.state, '', hash); if (here) here.hash = hash; }
     if (!text) { shown = ''; filters?.stop(); out.replaceChildren(); return ideas(mine, out); }
     if (text === shown && (whole || !all)) return;
-    const on = store.secret('tmdb'), addons = store.kid() ? [] : ext.searchRows(text), rows = [...(on ? [['Resultados', () => tmdb.search(text, all)]] : []), ...(all || !on ? addons : [])];
+    const on = store.secret('tmdb'), addons = store.kid() ? [] : ext.searchRows(text), ask1 = on ? tmdb.search(text, all) : null;
+    // Si se busca a un actor, primero lo suyo; después, los títulos que lleven ese nombre.
+    let who = null; const his = ask1?.then(l => { who = l; return l.star ? tmdb.person(l.star) : null; }).catch(() => null);
+    const of = (type, name) => async () => { const p = await his; return p ? Object.assign(p.items.filter(t => t.type === type), { title: `${name} de ${p.name}` }) : []; };
+    const rows = [...(on ? [['Películas', of('movie', 'Películas')], ['Series', of('series', 'Series')], ['Resultados', async () => { const l = await ask1; await his; return l; }]] : []), ...(all || !on ? addons : [])];
     if (!rows.length) return out.replaceChildren(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
     const got = rows.map(() => null), errors = []; let left = rows.length;
     const draw = () => {
-      if (!live()) return; const any = got.some(l => l?.length); if (left && !any) { if (!out.querySelector('.found')) out.replaceChildren(busy('Buscando…')); return; } // lo anterior se queda hasta tener algo nuevo
+      if (!live()) return; const any = got.some(l => l?.length) || !!who?.people.length; if (left && !any) { if (!out.querySelector('.found')) out.replaceChildren(busy('Buscando…')); return; } // lo anterior se queda hasta tener algo nuevo
       const held = out.contains(document.activeElement);
-      out.replaceChildren(...got.map((l, i) => l?.length ? found(rows[i][0], l) : null).filter(Boolean), ...errors.map(e => busy(e)), ...(left ? [busy('Buscando en tus addons…')] : any ? [] : [busy(`Sin resultados para «${text}».`)]), ...(!left && !all && on && addons.length ? [busy('Pulsa Buscar para mirar también en tus addons.')] : []));
+      const faces = who?.people.length ? shelf('Actores y directores', who.people.map(actor)) : null, rest = got.map((l, i) => l?.length ? found(l.title || rows[i][0], l) : null);
+      out.replaceChildren(...[who?.top && faces, ...rest.slice(0, on ? 3 : 0), !who?.top && faces, ...rest.slice(on ? 3 : 0)].filter(Boolean), ...errors.map(e => busy(e)), ...(left ? [busy(addons.length && (all || !on) ? 'Buscando en tus addons…' : 'Buscando…')] : any ? [] : [busy(`Sin resultados para «${text}».`)]), ...(!left && !all && on && addons.length ? [busy('Pulsa Buscar para mirar también en tus addons.')] : []));
       if (held) out.querySelector('.card')?.focus({ preventScroll: true });
     };
     shown = text; whole = !!all; draw();
-    await Promise.all(rows.map(([n, f], i) => f().then(l => { got[i] = l.slice(0, 60); }, e => { if (live()) { errors.push(`${n}: ${e.message}`); shown = null; } }).finally(() => { left--; draw(); })));
+    await Promise.all(rows.map(([n, f], i) => f().then(l => { got[i] = Object.assign(l.slice(0, 60), { title: l.title }); }, e => { if (live()) { errors.push(`${n}: ${e.message}`); shown = null; } }).finally(() => { left--; draw(); })));
   }
-  const input = h('input', { type: 'search', value: q, placeholder: 'Película o serie', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
+  const input = h('input', { type: 'search', value: q, placeholder: 'Película, serie o actor', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
   const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')));
   const filters = store.secret('tmdb') ? filterBox(mine, out, () => run('')) : null, page = h('div', { class: 'finder' }, h('div', { class: 'fleft' }, top, filters), out); out.classList.add('fright');
   // Al filtrar se deja de buscar por nombre: lo pendiente no debe tapar los resultados.
@@ -632,7 +638,7 @@ function parts(m, mine, wide) {
   const flow = kids => h('div', { class: 'row' }, kids), slot = (load, draw) => { const b = h('div', {}, busy('Cargando…')); b.load = () => load().then(l => { if (mine !== turn) return; if (!l.length) { b.closest('.part')?.gone?.(); return b.replaceChildren(busy('No hay nada que mostrar.')); } b.replaceChildren(draw(l)); }, e => { if (mine === turn) b.replaceChildren(busy(e.message)); }); near.observe(b); return b; };
   const make = {
     similar: () => m.similar?.length && (wide ? h('div', { class: 'grid' }, m.similar.slice(0, 18).map(card)) : flow(m.similar.slice(0, 20).map(card))),
-    reparto: () => m.people?.length && flow(m.people.map(p => h('a', { class: 'actor', href: '#/persona/' + p.id }, h('span', { class: 'face' }, image(p.photo) || p.name[0]), h('strong', {}, p.name), h('small', {}, p.role)))),
+    reparto: () => m.people?.length && flow(m.people.map(actor)),
     trailers: () => m.clips?.length && !store.kid() && flow(m.clips.map(c => { const k = [h('span', { class: 'art' }, image(`https://i.ytimg.com/vi/${enc(c.key)}/mqdefault.jpg`), h('b', {}, c.name))]; return tv ? h('a', { class: 'card clip', href: ytUrl(c.key), target: '_blank', rel: 'noopener noreferrer' }, k) : h('button', { class: 'card clip', onclick: e => showTrailer(e.currentTarget, c.key, m.title) }, k); })),
     detalles: () => m.details?.length && h('dl', { class: 'facts2', tabindex: tv ? '0' : null }, m.details.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     saga: () => m.saga && [m.saga.name, slot(m.saga.load, l => wide ? h('div', { class: 'grid' }, l.map(card)) : flow(l.map(card)))],
