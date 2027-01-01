@@ -657,9 +657,8 @@ async function detail(mine, type, id, vid) {
   if (mine !== turn) return;
   if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
-  const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastEpisode(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done && !vid ? p : null;
+  const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastOf(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done && !vid ? p : null;
   const fav = h('button', { onclick: () => mark(setFav(saved)) }), mark = on => fav.replaceChildren(icon(on ? 'hearted' : 'heart'), on ? 'Quitar de favoritos' : 'Añadir a favoritos'); mark(store.inList(id));
-  const ep1 = m.seasons && half && /^T\d+ E\d+/.exec(half.sub || '')?.[0];
   const resume = half ? h('div', { class: 'left' }, h('span', { class: 'track' }, h('i', { style: `width:${half.pos / half.dur * 100}%` })), `Quedan ${Math.max(1, Math.round((half.dur - half.pos) / 60))} min`) : null;
   const about = h('div', { class: 'about' }, h('p', { class: 'plot' }, m.overview), m.cast?.length ? h('p', { class: 'fine' }, 'Reparto: ' + m.cast.join(', ')) : null, m.by?.length ? h('p', { class: 'fine' }, (m.seasons ? 'Creada por ' : 'Dirigida por ') + m.by.join(' y ')) : null);
   // En pantallas anchas la ficha está siempre a la vista y solo se mueve la lista de la derecha. Los títulos similares se abren ahí.
@@ -674,7 +673,6 @@ async function detail(mine, type, id, vid) {
   if (wide) document.documentElement.classList.add('ficha');
   const menu = h('div', { class: 'menu' },
     vid ? h('a', { class: 'btn', href: titleHash(saved) }, icon('list'), 'Todos los episodios') : null,
-    ep1 ? h('a', { class: 'btn', href: half.hash }, icon('play'), 'Seguir con ' + ep1) : null,
     m.trailer && !store.kid() ? tube(m.trailer, m.title, 'Ver tráiler') : null,
     fav, swap, vid ? null : rate,
     half && !m.seasons ? h('button', { onclick: e => { store.dropProgress(m.streamId); e.currentTarget.remove(); resume.remove(); toast('Empezará desde el inicio.'); menu.firstChild.focus(); } }, icon('restart'), 'Empezar desde el inicio') : null);
@@ -682,6 +680,14 @@ async function detail(mine, type, id, vid) {
   if (!tv && m.trailer && !store.kid() && store.pref('page.trailer', false)) setTimeout(() => { if (mine === turn && film.isConnected && !document.querySelector('.overlay')) film.append(trailer(m.trailer)); }, 1500);
   view.replaceChildren(h('article', { class: 'detail' }, image(m.background, 'back'), film, h('div', { class: 'duo' },
     h('div', { class: 'side' }, h('div', { class: 'cover' }, image(m.poster)), h('div', { class: 'title' }, h('h1', {}, logo(m)), facts(store.pref('page.rate', true) ? m : { ...m, rating: '' })), about, resume, menu), body, more)));
+  // «Seguir viendo»: el episodio que toca. Al pulsarlo se reproduce.
+  let cont = null, asked = 0;
+  async function drawCont() {
+    if (!m.seasons || vid) return; const me = ++asked, ep = await upNext(m, id).catch(() => null); if (mine !== turn || me !== asked) return;
+    const a = ep && h('a', { class: 'btn cont', href: titleHash(saved, ep.id), onclick: () => { autoVid = ep.id; } }, icon('play'), 'Seguir viendo ' + ep.label), held = document.activeElement, move = held === cont || (tv && !cont && held === menu.firstChild);
+    cont?.remove(); cont = a; if (a) menu.prepend(a); if (move && held) (a || menu.firstChild).focus({ preventScroll: true });
+  }
+  drawCont();
   if (tv) menu.firstChild.focus({ preventScroll: true });
   if (!m.seasons) return sources(mine, body, saved, m.streamId, '', { logo: m.logo, overview: m.overview });
 
@@ -705,7 +711,7 @@ async function detail(mine, type, id, vid) {
     const n = list.filter(seen).length, can = list.filter(out); count.textContent = !list.length ? '' : n === list.length ? 'Temporada vista' : n ? `${n} de ${list.length} vistos` : `${list.length} episodios`;
     const all = can.length > 0 && can.every(seen); whole.hidden = !can.length; whole.replaceChildren(icon(all ? 'restart' : 'check'), all ? 'Quitar vistos' : 'Marcar temporada'); whole.setAttribute('aria-label', all ? 'Marcar la temporada como no vista' : 'Marcar la temporada como vista');
   }
-  function flag(vs, on) { store.setSeen(id, vs.map(v => v.id), on); for (const r of eps.children) r.paint?.(); tally(); }
+  function flag(vs, on) { store.setSeen(id, vs.map(v => v.id), on); for (const r of eps.children) r.paint?.(); tally(); drawCont(); }
   function markSeason() { const can = list.filter(out), on = !can.every(seen); flag(can, on); toast(on ? `${now.name}: marcada como vista.` : `${now.name}: marcada como no vista.`); }
   function pickSeason() {
     const items = m.seasons.map(s => { const n = store.seenCount(id, s.n), c = s.count || 0; return h('button', { 'aria-pressed': String(s.n === now?.n), onclick: () => { if (Date.now() - born < 250) return; closeMenu(); season(s.n); } }, h('strong', {}, s.name), h('small', {}, c && n >= c ? '✓ Vista' : n ? `${n} de ${c}` : c ? `${c} episodio${c > 1 ? 's' : ''}` : '')); });
@@ -737,12 +743,30 @@ async function detail(mine, type, id, vid) {
   season((i < 0 ? m.seasons[0] : full(real[i]) && real[i + 1] || real[i]).n);
 }
 
+// Lo que toca ver de una serie: lo último si está a medias; si no, el primero sin ver después de ello.
+let autoVid = ''; // episodio que se reproduce solo al abrir su página
+async function upNext(m, id) {
+  const last = store.lastOf(id), seen = store.seenOf(id); if (last && !last.done) return { id: last.key, label: /^T\d+ E\d+/.exec(last.sub || '')?.[0] || '' };
+  for (const base of new Set([last?.key, store.farthest(id)])) {
+    let at = base;
+    for (let i = 0; at && i < 2000; i++) { const ep = await after(m, at); if (!ep) break; if (!seen(ep.id)) return { id: ep.id, label: `T${ep.season} E${ep.episode}` }; at = ep.id; }
+  }
+  return null;
+}
 function sources(mine, body, t, vid, sub, extra, show) {
+  let auto = autoVid === vid, autoTimer = 0; autoVid = ''; const ref = auto ? store.lastOf(t.id)?.src : null;
   const from = ext.streamAddons(t.type, vid), out = h('div', { class: 'opts' }), filters = h('div', { class: 'chips' }), state = busy('Buscando fuentes…');
   body.append(h('h2', {}, 'Elige calidad'));
   if (!from.length) return body.append(note('Ningún addon cubre este título', 'Añade en Ajustes un addon que ofrezca vídeo, o abre tus archivos de AllDebrid.', link('#/ajustes', 'Añadir addon', 'main'), link('#/alldebrid', 'Mis archivos')));
   body.append(filters, out, state);
   const subs = ext.subtitles(t.type, vid).catch(() => []), all = [], start = document.activeElement;
+  // Con «Seguir viendo» arranca la fuente más parecida a la última que se usó. Si se toca algo antes, se deja elegir.
+  if (auto) for (const n of ['pointerdown', 'keydown']) body.addEventListener(n, () => { auto = false; }, { once: true });
+  function launch() {
+    const ok = all.filter(x => webUrl(x.s.url) && x.fit < 2); if (!auto || mine !== turn || (left && !ok.length)) return;
+    if (left) { autoTimer = autoTimer || setTimeout(() => { left = 0; launch(); }, 6000); return; }
+    auto = false; clearTimeout(autoTimer); if (ok.length) { toast('Abriendo ' + (sub.split(' · ')[0] || 'el episodio') + '…'); (ref ? alike(ref, ok) : ok[0]).el.click(); }
+  }
   let only = '', left = from.length; const failed = [], closed = []; // closed: fuentes sin enlace de vídeo
   function draw() {
     const kinds = [...new Set([...all, ...closed].map(x => x.q.res || 'Otras'))], held = document.activeElement;
@@ -758,18 +782,18 @@ function sources(mine, body, t, vid, sub, extra, show) {
   for (const a of from) ext.streams(a, t.type, vid).then(ss => {
     for (const s of ss) {
       const magnet = !native && !store.kid() && !!s.infoHash;
-      if ((opens(s) || magnet) && (!store.kid() || webUrl(s.url))) all.push({ q: quality(s), s, fit: fit(s) });
+      if ((opens(s) || magnet) && (!store.kid() || webUrl(s.url))) all.push({ q: quality(s), s, fit: fit(s), addon: a.manifest.name });
       else if (!store.kid()) { const q = quality(s); closed.push({ q, el: shut(s, q, a.manifest.name) }); }
     }
     for (const x of all) x.el = x.el || option(x.s, x.q, a.manifest.name, t, vid, sub, subs, extra, show);
     if (ss.some(s => !opens(s) && /demasiad|too many|rate.?limit/i.test([s.name, s.title, s.description].join(' ')))) failed.push(`${a.manifest.name} pide esperar unos minutos: ha recibido demasiadas consultas.`);
     closed.sort((x, y) => x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
     all.sort((x, y) => x.fit - y.fit || x.q.rank - y.q.rank || y.q.bytes - x.q.bytes);
-  }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) draw(); });
+  }).catch(e => failed.push(`${a.manifest.name}: ${e.message}`)).finally(() => { left--; if (!left && !failed.length && t.type === 'movie') remember(t, all.length > 0); if (mine === turn) { draw(); launch(); } });
 }
 // Lo que necesita el reproductor. show: la ficha de la serie, para saber cuál es el siguiente episodio.
 function mediaOf({ s, q, addon, t, vid, sub, subs, extra, show, page }) {
-  return { ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, vid, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid) },
+  return { ...extra, url: s.url, title: sub ? `${t.title} · ${sub}` : t.title, heading: t.title, episode: sub, vid, series: t.type === 'series', quality: [q.res, ...q.tags].filter(Boolean).join(' · '), key: vid, info: { ...t, sub: sub || t.year || 'Película', hash: titleHash(t, sub && vid), src: { res: q.res, tags: q.tags, bytes: q.bytes, addon, group: s.behaviorHints?.bingeGroup, fit: fit(s) } },
     headers: s.behaviorHints?.proxyHeaders?.request, subtitles: [...(s.subtitles || []), ...subs],
     next: show ? { auto: store.pref('autonext', true), peek: async () => { const ep = await after(show, vid); return ep && { label: epName(ep) }; }, find: () => follow({ s, q, addon, t, vid, extra, show, page }),
       open: async () => { const ep = await after(show, vid); if (ep && (!page || page.mine === turn)) { history.replaceState(history.state, '', titleHash(t, ep.id)); route(); } } } : null,
@@ -784,15 +808,18 @@ async function after(show, vid) {
   let ep = eps[i + 1]; if (!ep && order[at + 1]) ep = (await show.loadSeason(order[at + 1].n))[0];
   return !ep || (ep.released && ep.released > today) ? null : ep;
 }
+// La fuente más parecida a otra: mismo grupo, calidad, idioma y addon; después, tamaño parecido.
+function alike(ref, list) {
+  const has = (x, k) => (x.tags || []).includes(k);
+  const points = x => (ref.group && x.s.behaviorHints?.bingeGroup === ref.group ? 20 : 0) + (x.q.res === ref.res ? 8 : 0) + ['Castellano', 'Latino', 'VOSE'].reduce((n, k) => n + (has(x.q, k) === has(ref, k) ? 3 : 0), 0)
+    + (x.addon === ref.addon ? 3 : 0) + (x.fit > ref.fit ? -10 : 0) + (has(x.q, 'Dolby Vision') === has(ref, 'Dolby Vision') ? 1 : 0);
+  return list.map(x => ({ x, n: points(x), far: Math.abs(x.q.bytes - ref.bytes) })).sort((a, b) => b.n - a.n || a.far - b.far)[0]?.x;
+}
 async function follow({ s, q, addon, t, vid, extra, show, page }) {
   const ep = await after(show, vid); if (!ep) return null;
   const found = [], wait = (p, ms, other) => Promise.race([p.catch(() => other), new Promise(ok => setTimeout(ok, ms, other))]);
   await wait(Promise.allSettled(ext.streamAddons(t.type, ep.id).map(async a => { for (const x of await ext.streams(a, t.type, ep.id)) if (webUrl(x.url)) found.push({ s: x, q: quality(x), addon: a.manifest.name, fit: fit(x) }); })), 25000);
-  // La fuente más parecida a la de ahora: mismo grupo, calidad, idioma y addon; después, tamaño parecido.
-  const has = (x, k) => x.tags.includes(k), group = s.behaviorHints?.bingeGroup;
-  const points = x => (group && x.s.behaviorHints?.bingeGroup === group ? 20 : 0) + (x.q.res === q.res ? 8 : 0) + ['Castellano', 'Latino', 'VOSE'].reduce((n, k) => n + (has(x.q, k) === has(q, k) ? 3 : 0), 0)
-    + (x.addon === addon ? 3 : 0) + (x.fit > fit(s) ? -10 : 0) + (has(x.q, 'Dolby Vision') === has(q, 'Dolby Vision') ? 1 : 0);
-  const best = found.map(x => ({ ...x, n: points(x), far: Math.abs(x.q.bytes - q.bytes) })).sort((a, b) => b.n - a.n || a.far - b.far)[0]; if (!best) return null;
+  const best = alike({ res: q.res, tags: q.tags, bytes: q.bytes, addon, group: s.behaviorHints?.bingeGroup, fit: fit(s) }, found); if (!best) return null;
   const subs = await wait(ext.subtitles(t.type, ep.id), 4000, []);
   return mediaOf({ ...best, t, vid: ep.id, sub: epName(ep), subs, extra: { ...extra, overview: ep.overview || extra.overview }, show, page });
 }

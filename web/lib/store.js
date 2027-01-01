@@ -137,6 +137,8 @@ export function saveProgress(key, info, pos, dur) {
 }
 // Episodios vistos por serie: 1 visto, 0 marcado a mano como no visto. Lo marcado manda sobre lo reproducido.
 export const seenOf = id => { const m = read(own('seen'), {})[id] || {}; return vid => vid in m ? !!m[vid] : !!progress(vid)?.done; };
+// El episodio más avanzado de los marcados como vistos, sin contar los especiales.
+export const farthest = id => Object.entries(read(own('seen'), {})[id] || {}).filter(([k, v]) => v && Number(k.split(':').at(-2)) > 0).map(([k]) => k).sort((a, b) => { const [x, y] = [a, b].map(k => k.split(':').slice(-2).map(Number)); return y[0] - x[0] || y[1] - x[1]; })[0] || '';
 export const seenCount = (id, season) => Object.entries(read(own('seen'), {})[id] || {}).filter(([k, v]) => v && Number(k.split(':').at(-2)) === season).length;
 export function setSeen(id, vids, on, clear = true) {
   const all = read(own('seen'), {}), m = all[id] = all[id] || {}; for (const v of vids) m[v] = on ? 1 : 0; write(own('seen'), all);
@@ -158,10 +160,9 @@ export function dropProgress(key) { const a = read(own('progress'), {}); delete 
 // Sale de Inicio pero conserva el punto; al volver a verlo se guarda de nuevo sin la marca.
 export function hideProgress(key) { const a = read(own('progress'), {}); if (a[key]) a[key].hidden = true; write(own('progress'), a); }
 export const watching = () => Object.values(read(own('progress'), {})).filter(x => !x.done && !x.hidden).sort((a, b) => b.at - a.at).slice(0, 20);
-// Último título del catálogo que se ha visto, para recomendar, y último episodio a medias de una serie.
+// Último título del catálogo que se ha visto, para recomendar.
 const recent = () => Object.values(read(own('progress'), {})).sort((a, b) => b.at - a.at);
 export const lastSeen = () => recent().find(x => String(x.id).startsWith('tmdb:'));
-export const lastEpisode = id => recent().find(x => x.id === id && !x.done);
 // Series que se siguen: las empezadas y las favoritas, primero lo más reciente.
 export function following() {
   const seen = new Set(), all = [...recent().filter(x => x.type === 'series'), ...myList().filter(x => x.type === 'series')];
