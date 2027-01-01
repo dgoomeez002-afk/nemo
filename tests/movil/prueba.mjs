@@ -34,6 +34,7 @@ console.log('foco', await js("document.activeElement.tagName+' '+(document.activ
 ok('se puede escribir', await js("document.querySelector('input[aria-label=\"Clave de TMDB\"]').value==='hola123'"));
 adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await wait(800);
 ok('leer lo copiado no falla', typeof await js('NemoNative.clip()') === 'string');
+await js("document.querySelector('.drawer .dclose')?.click();0"); await wait(500);
 await js(`window.S=null;import('/lib/player.js').then(m=>{m.play({url:'http://10.0.2.2:8000/v.mkv',title:'Prueba',heading:'Prueba de Nemo',logo:'',overview:'',key:'prueba',info:{title:'Prueba',sub:'Película'},subtitles:[]});const f=window.__player;window.__player=s=>{window.S=s;f(s)};return 1})`);
 let s = await until('que se mueva el vídeo', () => js('S?.error?(()=>{throw new Error(S.error)})():S?.playing&&S.pos>2&&S')); ok(`se reproduce con el motor de Android ${s.w}x${s.h} · ${s.audio.length} audios`, s.audio.length === 2);
 await until('que gire', () => js('innerWidth>innerHeight')); ok('gira a apaisado', true); await wait(5000); shot('3-viendo');
