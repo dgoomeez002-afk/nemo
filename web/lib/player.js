@@ -152,7 +152,7 @@ export function play(media) {
     if (leaving || closed || !ep) return; leaving = true; upBox.hidden = true; engine.pause(); wait.classList.add('on'); if (!up) toast('Buscando el siguiente episodio…');
     const m = up || await Promise.race([search(), new Promise(ok => setTimeout(ok, 25000, null))]);
     if (closed) return; if (m) return goNext(m);
-    if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (screen) stopCast(); native?.screen?.(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
+    if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (screen) stopCast(); native?.screen?.(false); unfull(); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
   }
   function dropNext() { noNext = true; paint(); }
   function goNext(m) {
@@ -193,7 +193,7 @@ export function play(media) {
     if (pp.dataset.on !== String(!!(live?.on ?? s.playing))) { const on = !!(live?.on ?? s.playing); pp.dataset.on = on; pp.replaceChildren(icon(on ? 'pause' : 'play')); pp.setAttribute('aria-label', on ? 'Pausar' : 'Reproducir'); }
     wait.classList.toggle('on', !!s.buffering || leaving);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d && !live); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
-    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand ? '' : tuning ? '◀ ▶ volumen  ·  OK listo' : pick2 ? pick2.getAttribute('aria-label') : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '  ·  ▲ botones' : '  ·  F pantalla completa');
+    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand || (!tv && finger()) ? '' : tuning ? '◀ ▶ volumen  ·  OK listo' : pick2 ? pick2.getAttribute('aria-label') : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '  ·  ▲ botones' : '  ·  F pantalla completa');
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
     if (nextBtn) { nextBtn.hidden = !ep || leaving; nextBtn.title = ep ? 'Siguiente: ' + ep.label : ''; }
     if (pick2 && (pick2.hidden || !box.classList.contains('show') || mode !== '')) pick2 = null; if (pick2 !== volBtn) tuning = false;
@@ -342,7 +342,8 @@ export function play(media) {
     if (!upBox.hidden) return dropNext();
     close();
   }
-  function full() { if (tv) return; if (hand) { upright = !upright; return native.screen(!upright); } if (iOS) return engine.video.webkitEnterFullscreen?.(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {}); }
+  function full() { if (tv) return; if (hand) { upright = !upright; return native.screen(!upright); } const e = document.documentElement, ask = e.requestFullscreen || e.webkitRequestFullscreen; if (!ask) return engine.video?.webkitEnterFullscreen?.(); if (document.fullscreenElement || document.webkitFullscreenElement) return unfull(); try { ask.call(e)?.catch?.(() => {}); } catch { /* no deja */ } } // el iPad sí deja con los controles de Nemo; el iPhone, solo el vídeo
+  function unfull() { if (document.fullscreenElement || document.webkitFullscreenElement) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch { /* ya está */ } }
   const finger = () => matchMedia('(pointer:coarse)').matches; let lastTap = 0, spun = 0;
   box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && mode === '') wake(2500); });
   // Por el camino del toque y no por su destino: el icono pulsado puede haberse cambiado ya por otro.
@@ -384,7 +385,7 @@ export function play(media) {
     if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
     document.querySelector('.castpop')?.back(); const stay = screen && !s.ended && !s.error && !s.stopped && !store.kid(); engine.destroy(!!screen && (moving || stay)); dropEye(); if (!moving) native?.screen?.(false);
     if (!moving && stay) showBar(x => play({ ...x.media, carry: { speed, sleep: 0, sleepAt: 0, fit, cast: x.device, attached: true } }));
-    if (!moving && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (!moving) unfull();
     document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
     if (!moving && s.dur && (s.ended || now() / s.dur > .92) && media.info?.id) dispatchEvent(new CustomEvent('nemo:seen', { detail: media.info }));
   }
