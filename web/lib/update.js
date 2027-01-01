@@ -54,7 +54,7 @@ async function checkWeb() {
   sheet = h('div', { class: 'overlay sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Actualización' }, h('div', {}, h('h2', {}, 'Hay una versión nueva de Nemo'), h('p', {}, 'Se actualiza en un momento. Tus ajustes y lo que llevas visto se conservan.'), h('div', { class: 'actions' }, go, later)));
   sheet.back = back; document.body.append(sheet); go.focus();
 }
-// Cuándo se mira: al abrir, cada hora y al volver a Nemo si han pasado 15 minutos. Si falla (por ejemplo, sin red), se repite a los 5.
+// Cuándo se mira: al abrir, cada 10 minutos y al volver a Nemo si han pasado 3. Si falla (por ejemplo, sin red), se repite a los 5.
 export function start() {
   if (!native?.update && location.protocol === 'file:') return;
   // En el PC el progreso llega como mensaje de la propia ventana.
@@ -62,9 +62,9 @@ export function start() {
   let timer, last = 0; const plan = ms => { clearTimeout(timer); timer = setTimeout(quiet, ms); };
   function quiet() {
     if (document.querySelector('.player,.who')) return plan(15000); // nunca encima de un vídeo ni al elegir perfil
-    last = Date.now(); (native?.update ? check() : checkWeb()).then(() => plan(3600e3), () => plan(300e3));
+    last = Date.now(); (native?.update ? check() : checkWeb()).then(() => plan(600e3), () => plan(300e3));
   }
   if (!native?.update) webVersion().then(v => { web = web || v; }, () => {}); // la que se está viendo
-  plan(native?.update ? 3000 : 60000); const back = () => { if (!document.hidden && Date.now() - last > 900e3) plan(1500); };
+  plan(native?.update ? 3000 : 60000); const back = () => { if (!document.hidden && Date.now() - last > 180e3) plan(1500); };
   document.addEventListener('visibilitychange', back); addEventListener('focus', back);
 }
