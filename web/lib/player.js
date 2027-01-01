@@ -30,7 +30,7 @@ export function play(media) {
   if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
   const past = store.progress(media.key), from = past && !past.done ? Math.max(0, past.pos - store.pref('play.back', 0)) : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
-  let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false;
+  let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false, started = false, waited = 0; // started: ha llegado a arrancar; waited: lo que lleva sin hacerlo
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
   ({ speed, sleep, sleepAt, fit } = { speed, sleep, sleepAt, fit, ...media.carry });
   const memory = media.series && media.info?.id; let heard = false, read = false; // audio y subtítulos recordados de la serie
@@ -89,7 +89,9 @@ export function play(media) {
     if (closed) return;
     const was = s; s = n; at = Date.now();
     if (n.error && screen) { toast(n.error); return comeHome(was.pos || from); }
-    if (n.error) { if (n.error === 'formato') return fail(); close(); return toast('No se ha podido reproducir: ' + n.error); }
+    if (n.dur > 0 || (n.playing && !n.buffering)) started = true;
+    if (n.error && swap(was, n.error)) return;
+    if (n.error) { if (n.error === 'formato') return fail(); close(); return toast('No se ha podido reproducir: ' + String(n.error).replace(/\.$/, '') + '.' + none()); }
     if (n.stopped && screen) { toast('Se ha parado en ' + screen.name + '.'); return close(); }
     if (n.ended && !live) return ended();
     recall();
@@ -98,6 +100,17 @@ export function play(media) {
     if (!was.dur && n.dur) wake(4000); // los controles se ven al arrancar, aunque haya tardado
     paint();
   }
+  // ---------- si la fuente falla ----------
+  // Se pasa sola a otra parecida, por el mismo punto. Si ya se estaba viendo, antes se reintenta la misma: puede ser un corte de un momento.
+  const none = () => media.tries > 1 ? ` Se han probado ${media.tries} fuentes.` : '';
+  function swap(was, why) {
+    if (closed || screen || !media.other || navigator.onLine === false || !store.pref('src.retry', true)) return false;
+    const pos = was.pos || from, redo = started && was.dur > 0 && !media.again; if (was.dur > 0 && pos / was.dur > .92) return false;
+    const m = redo ? { ...media, again: true } : media.other(why); if (!m) return false;
+    if (was.dur > 0) store.saveProgress(media.key, media.info, pos, was.dur);
+    m.carry = { speed, sleep, sleepAt, fit, quiet }; close(true); toast(redo ? 'El vídeo se ha cortado. Reintentando…' : 'Esa fuente no funciona. Probando otra…' + (m.quality ? ' ' + m.quality : '')); media.onnext(m); return true;
+  }
+  const slow = () => { if (started || closed || screen || document.hidden || !problem.hidden) return; waited += 200; if (waited === 35000) swap(s, 'tarda'); };
   // ---------- ver en otra pantalla ----------
   function drawAway() {
     away.hidden = !screen; volBox.hidden = !!screen; box.classList.toggle('faraway', !!screen); if (!screen) return;
@@ -374,9 +387,9 @@ export function play(media) {
   }
   function fail() {
     if (!problem.hidden) return;
-    if (native?.load) { close(); return toast('Este aparato no admite el formato del vídeo.'); }
+    if (native?.load) { close(); return toast('Este aparato no admite el formato del vídeo.' + none()); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
-    problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, media.file ? 'El archivo está dañado, o su imagen lleva un formato que no se puede leer aquí.' + (native?.media ? '' : ' Pruébalo en la app de Nemo para PC o Mac.') : native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'El navegador no entiende el formato, o el servidor no deja que una web lea el archivo. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en la app de Nemo para PC, Mac o tele, o en VLC.')),
+    problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, media.file ? 'El archivo está dañado, o su imagen lleva un formato que no se puede leer aquí.' + (native?.media ? '' : ' Pruébalo en la app de Nemo para PC o Mac.') : native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'El navegador no entiende el formato, o el servidor no deja que una web lea el archivo. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en la app de Nemo para PC, Mac o tele, o en VLC.'), none()),
       h('div', { class: 'actions' }, store.kid() || media.file ? null : h('button', { class: 'main', onclick: external }, iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor'), more ? h('button', { onclick: convert }, 'Probar otra versión') : null, native?.media || store.kid() || media.file ? null : h('button', { onclick: check }, 'Probar compatibilidad'), navigator.clipboard && !store.kid() && !media.file ? h('button', { onclick: copy }, 'Copiar enlace') : null, h('button', { onclick: () => close() }, 'Cerrar')));
     problem.hidden = false; problem.querySelector('button').focus();
   }
@@ -393,7 +406,7 @@ export function play(media) {
   box.remote = { state: () => ({ ...s, pos: now() }), cmd: (n, a, b) => { if (n === 'audio' || n === 'text') { const t = s[n].find(x => x.g === a && x.t === b) || null; n === 'text' && t && (sub = null); engine[n](t); } else if (n === 'seek') seek(a); else if (n === 'stop') close(); else if (n === 'play' || n === 'pause') { engine[n](); wake(); } else if (n === 'speed') { speed = a; engine.speed(a); } } };
   // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
   let mute = native?.load ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido. ' + (engine.why?.() || 'El audio de este vídeo no es compatible aquí.') + ' Prueba otra fuente' + (store.kid() ? '.' : ' o la app de Nemo.')); };
-  const tick = setInterval(() => { deaf(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
+  const tick = setInterval(() => { deaf(); slow(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
   box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); setVol(); wake(5000);
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); if (looked) recut(); } }, () => {});
 }
