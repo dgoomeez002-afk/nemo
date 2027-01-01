@@ -305,3 +305,4 @@ html:not(.tv) .panel{gap:18px}.panel .ptitle,.panel section>h2:first-child{font-
 .drawer .mini p{flex:1;min-width:0;overflow-wrap:anywhere}.drawer .line input{min-width:0;flex:1 1 0}
 @media(max-width:900px){html:not(.tv) .addrow .line button{flex:1 1 100%;justify-content:center}}
 .drawer .pin{color:var(--brass);font-size:2.2rem;font-weight:700;letter-spacing:.12em;line-height:1.1}.drawer .pair{gap:24px}
+@media(min-width:1100px){html:not(.tv) .panel[data-part=conectores]>*{max-width:940px}}

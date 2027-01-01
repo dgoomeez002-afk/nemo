@@ -1344,7 +1344,7 @@ function settings(mine, part) {
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;
     [...menu.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.part === id ? 'true' : 'false'));
-    panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); if (twoUp()) lighten(id); scrollTo(0, 0);
+    panel.dataset.part = id; panel.replaceChildren(...[panels[id][1]()].flat().filter(Boolean)); if (twoUp()) lighten(id); scrollTo(0, 0);
   }
   // En el móvil: el nombre del apartado arriba, las cuentas plegadas y los textos largos recogidos.
   function lighten(id) {
