@@ -29,6 +29,7 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.CaptionStyleCompat;
@@ -103,7 +104,9 @@ final class NativePlayer {
         switch (name) {
             case "play": player.play(); break;
             case "pause": player.pause(); break;
-            case "seek": player.seekTo((long) (a * 1000)); break;
+            case "seek": player.setSeekParameters(SeekParameters.EXACT); player.seekTo((long) (a * 1000)); break;
+            // Vista previa al buscar: en pausa y con 3 segundos de margen, para enseñar antes una imagen completa.
+            case "peek": player.setPlayWhenReady(false); player.setSeekParameters(new SeekParameters(3000000, 3000000)); player.seekTo((long) (a * 1000)); break;
             case "speed": player.setPlaybackSpeed((float) a); break;
             case "volume": player.setVolume((float) Math.max(0, Math.min(1, a))); break;
             case "fit": view.setResizeMode(a == 1 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : a == 2 ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT); break;
