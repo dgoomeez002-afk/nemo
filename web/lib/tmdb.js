@@ -34,8 +34,8 @@ export async function allowed(t) {
 }
 async function screen(items) { if (!kid()) return items; const ok = await Promise.all(items.map(allowed)); return items.filter((_, i) => ok[i]); }
 const list = async (path, type, params) => {
-  const raw = ((await api(path, params)).results || []).filter(x => type || ['movie', 'tv'].includes(x.media_type)), out = await screen(raw.map(x => item(x, type)));
-  out.last = raw.length < 20; return out;
+  const full = (await api(path, params)).results || [], raw = full.filter(x => type || ['movie', 'tv'].includes(x.media_type)), out = await screen(raw.map(x => item(x, type)));
+  out.last = raw.length < 20; out.full = full; return out;
 };
 
 export const GENRES = {
@@ -64,7 +64,7 @@ export function logoOf(t) {
   return logos.get(t.type + t.id);
 }
 export async function person(id) {
-  const d = await api('/person/' + id, { append_to_response: 'combined_credits' }), seen = new Set(), all = [...(d.combined_credits?.cast || []), ...(d.combined_credits?.crew || []).filter(x => x.job === 'Director')].filter(x => ['movie', 'tv'].includes(x.media_type) && x.poster_path && !seen.has(x.media_type + x.id) && seen.add(x.media_type + x.id)).sort((a, b) => b.vote_count - a.vote_count).slice(0, 60);
+  const d = await api('/person/' + id, { append_to_response: 'combined_credits' }), seen = new Set(), all = [...(d.combined_credits?.cast || []), ...(d.combined_credits?.crew || []).filter(x => x.job === 'Director')].filter(x => ['movie', 'tv'].includes(x.media_type) && x.poster_path && !(x.genre_ids || []).some(g => g === 10767 || g === 10763) && !seen.has(x.media_type + x.id) && seen.add(x.media_type + x.id)).sort((a, b) => b.vote_count - a.vote_count).slice(0, 100);
   return { name: d.name, photo: img(d.profile_path, 'w185'), items: await screen(all.map(x => item(x))) };
 }
 export function rows(type, seen) {
@@ -88,7 +88,15 @@ export function rows(type, seen) {
 // Con dos páginas se llena la pantalla; mientras se escribe basta con la primera.
 export async function search(q, more) {
   const l = await Promise.all((more ? [1, 2] : [1]).map(page => list('/search/multi', null, { query: q, page }))), seen = new Set();
-  return l.flat().filter(t => !seen.has(t.type + t.id) && seen.add(t.type + t.id));
+  const out = l.flat().filter(t => !seen.has(t.type + t.id) && seen.add(t.type + t.id));
+  return Object.assign(out, cast(l.flatMap(x => x.full), q));
+}
+// Las personas que salen al buscar. star: a quien se busca, si está claro; top: si van antes que los títulos.
+export function cast(full, q) {
+  const words = plainText(q).split(/\s+/).filter(Boolean), same = n => plainText(n).trim() === words.join(' '), fits = n => { const w = plainText(n).split(/[\s-]+/); return words.length > 0 && words.every(x => w.some(y => y.startsWith(x))); };
+  const all = full.map((x, i) => ({ x, i })).filter(({ x, i }, n, a) => x.media_type === 'person' && (x.profile_path || same(x.name)) && fits(x.name) && a.findIndex(y => y.x.media_type === 'person' && y.x.id === x.id) === n);
+  const star = all.find(({ x, i }) => i === 0 && words.join('').length > 3) || all.find(({ x }) => words.length > 1 && same(x.name));
+  return { people: all.slice(0, 12).map(({ x }) => ({ id: x.id, name: x.name, photo: img(x.profile_path, 'w185'), role: x.known_for_department === 'Directing' ? 'Dirección' : x.known_for_department === 'Acting' ? (x.gender === 1 ? 'Actriz' : x.gender === 2 ? 'Actor' : 'Reparto') : '' })), star: star?.x.id || null, top: all.some(({ i }) => i < 3) };
 }
 
 // ---------- universos: todo lo de una saga o un estudio ----------

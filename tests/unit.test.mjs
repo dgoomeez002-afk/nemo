@@ -128,3 +128,12 @@ test('botón del móvil (web/boton.js)', async () => {
   assert.equal(new URL(PHONE_MOVIL).protocol, 'https:', 'PHONE_MOVIL tiene que empezar por https://'); assert.ok(TEXTO_BOTON.trim(), 'TEXTO_BOTON no puede estar vacío');
   assert.equal(new URL(ENLACE_AYUDA).protocol, 'https:', 'ENLACE_AYUDA tiene que empezar por https://'); assert.ok(TEXTO_AYUDA.trim(), 'TEXTO_AYUDA no puede estar vacío');
 });
+test('buscar actores', async () => {
+  const tmdb = await import('../web/lib/tmdb.js');
+  const P = (id, name, more = {}) => ({ media_type: 'person', id, name, profile_path: '/x.jpg', known_for_department: 'Acting', gender: 2, ...more }), M = (id, title) => ({ media_type: 'movie', id, title });
+  let r = tmdb.cast([P(1, 'Tom Hanks'), M(2, 'Tom Hanks: la película')], 'tom hanks'); assert.equal(r.star, 1); assert.equal(r.top, true); assert.equal(r.people[0].role, 'Actor');
+  r = tmdb.cast([P(3, 'Penélope Cruz', { gender: 1 })], 'penelope cr'); assert.equal(r.star, 3); assert.equal(r.people[0].role, 'Actriz');
+  r = tmdb.cast([M(1, 'Rocky'), M(2, 'Rocky II'), M(3, 'Rocky III'), P(4, 'Rocky Carroll')], 'rocky'); assert.equal(r.star, null); assert.equal(r.top, false); assert.equal(r.people.length, 1);
+  r = tmdb.cast([M(1, 'Matrix'), P(5, 'Keanu Reeves')], 'matrix'); assert.equal(r.people.length, 0);
+  r = tmdb.cast([M(1, 'X'), P(6, 'Mario Casas', { profile_path: null })], 'Mario  Casas'); assert.equal(r.star, 6);
+});
