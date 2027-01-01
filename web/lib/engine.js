@@ -28,7 +28,7 @@ export function androidEngine(on) {
   const cmd = (name, a = 0, b = 0) => native.player(name, a, b);
   return {
     load: (url, pos, headers) => { native.load(JSON.stringify({ n, url, pos, headers, rate: pref('play.rate', false) })); cmd('sub', pref('sub.size', 1), pref('sub.back', false) ? 1 : 0); },
-    play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i), volume: x => cmd('volume', x),
+    play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), peek: t => cmd('peek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i), volume: x => cmd('volume', x),
     audio: t => cmd('audio', t.g, t.t), text: t => t ? cmd('text', t.g, t.t) : cmd('text', -1),
     destroy() { cmd('stop'); globalThis.__player = () => {}; },
   };

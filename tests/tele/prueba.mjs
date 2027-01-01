@@ -31,9 +31,10 @@ ok('se reproduce ' + s.w + 'x' + s.h + ' · ' + s.audio.length + ' audios · ' +
 await wait(6000); shot('1-viendo');
 await key('KEYCODE_DPAD_CENTER'); await wait(1500); shot('2-pausa'); s = await state(); ok('OK pausa', !s.playing);
 ok('capítulos en la barra', await until('capítulos', () => js("document.querySelector('.pticks').childElementCount"), 8000).catch(() => 0));
-await key('KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT'); await wait(7000); shot('3-miniaturas');
-const n = await js("document.querySelectorAll('.pstrip img').length"); ok('miniaturas: ' + n, n > 0);
-const before = s.pos; await key('KEYCODE_DPAD_CENTER'); await wait(2500); s = await state(); ok(`OK salta de ${before.toFixed(0)} a ${s.pos.toFixed(0)} s`, s.pos > before + 20);
+await key('KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT'); await wait(7000); shot('3-vista-previa');
+const before = s.pos; let pv = await state(); ok(`vista previa: el vídeo enseña ${pv.pos.toFixed(0)} s (estaba en ${before.toFixed(0)})`, pv.pos > before + 20 && !pv.playing && !pv.buffering && await js("document.querySelector('.player').classList.contains('live')"));
+await key('KEYCODE_BACK'); await wait(2500); pv = await state(); ok(`Atrás vuelve a ${pv.pos.toFixed(0)} s`, Math.abs(pv.pos - before) < 2 && !pv.playing);
+await key('KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT', 'KEYCODE_DPAD_RIGHT'); await wait(3000); await key('KEYCODE_DPAD_CENTER'); await wait(2500); s = await state(); ok(`OK salta de ${before.toFixed(0)} a ${s.pos.toFixed(0)} s`, s.pos > before + 20);
 await key('KEYCODE_DPAD_DOWN'); await wait(1200); shot('4-panel'); ok('panel', (await text('.player')).includes('Reproducción'));
 await key('KEYCODE_DPAD_DOWN', 'KEYCODE_DPAD_CENTER'); await wait(2000); s = await state(); ok('cambia de audio', s.audio[1]?.on); shot('5-audio');
 await key('KEYCODE_BACK'); await wait(800); await key('KEYCODE_MEDIA_PLAY'); await wait(2500); s = await state(); ok('sigue tras el panel', s.playing);
@@ -60,6 +61,10 @@ await js("NemoNative.player('seek',160,0);0"); await until('el aviso final', () 
 await key('KEYCODE_DPAD_CENTER'); s = await until('el episodio 2', inEp(2)); ok('OK pasa al episodio 2, desde el principio (' + s.pos.toFixed(0) + ' s)', s.pos < 30);
 await wait(2500); await js("NemoNative.player('seek',137,0);0"); await until('el aviso', () => card(true)); await key('KEYCODE_BACK'); await wait(700); ok('Atrás quita el aviso y sigue el vídeo', !(await card(true)) && await js("!!document.querySelector('.player')"));
 await again2(); await js("NemoNative.player('seek',137,0);0"); await until('el aviso', () => card(true)); await key('KEYCODE_DPAD_UP'); s = await until('arriba pasa al 3', inEp(3)); ok('▲ pasa al siguiente', true); await again2();
+await key('KEYCODE_DPAD_RIGHT'); await wait(2500); await key('KEYCODE_DPAD_RIGHT'); await wait(2000); shot('9-previa'); await key('KEYCODE_BACK'); ok('tras la vista previa sigue reproduciendo', await until('que siga', () => state().then(x => x?.playing && !x.buffering && x.pos < 40)));
+await wait(1000); await key('KEYCODE_DPAD_UP'); await wait(300); if (!(await js("document.querySelector('.picked')?.ariaLabel"))) { await key('KEYCODE_DPAD_UP'); await wait(400); } ok('▲ elige: ' + await js("document.querySelector('.picked')?.ariaLabel"), await js("document.querySelector('.picked')?.ariaLabel==='Siguiente episodio'")); shot('9-fila');
+await key('KEYCODE_DPAD_RIGHT'); await wait(400); await key('KEYCODE_DPAD_CENTER'); await wait(300); await key('KEYCODE_DPAD_LEFT', 'KEYCODE_DPAD_LEFT'); await wait(500); shot('9-volumen'); ok('volumen con el mando: ' + await text('.pvbar'), (await text('.pvbar')).includes('90'));
+await key('KEYCODE_DPAD_CENTER'); await wait(200); await key('KEYCODE_DPAD_LEFT'); await wait(300); await key('KEYCODE_DPAD_CENTER'); s = await until('el botón pasa al 3', inEp(3)); ok('el botón pasa al siguiente episodio', true); await again2();
 await js("NemoNative.player('seek',176,0);0"); s = await until('el episodio 3', inEp(3)); ok('al acabar pasa solo al 3', s.pos < 30); await wait(2500); s = await state(); ok('sigue con el mismo audio', s.audio.find(a => a.on)?.lang.startsWith('en')); shot('9-solo');
 await js("NemoNative.player('seek',176,0);0"); ok('el último cierra', await until('que cierre', () => js("!document.querySelector('.player')")));
 // Recibe un vídeo de otro Nemo: la tele se busca a sí misma en la red y se lo manda por el mismo camino que un móvil.

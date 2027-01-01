@@ -161,6 +161,14 @@ function worldShelf(mine) {
   }));
   return s;
 }
+// Universos al lado de la portada: las filas se ajustan al hueco para que ninguna quede cortada.
+function whole(s) {
+  const row = s.querySelector('.row'), fit = () => {
+    const cs = getComputedStyle(row), gap = parseFloat(cs.rowGap) || 10, room = row.clientHeight - parseFloat(cs.paddingTop) * 2, cols = cs.gridTemplateColumns.split(' ').length, all = Math.ceil(row.children.length / cols); if (room < 60) return;
+    const n = Math.max(1, Math.min(all, Math.floor((room + gap) / ((tv ? 84 : 100) + gap)))); row.style.gridAutoRows = (room - gap * (n - 1)) / n + 'px'; s.classList.toggle('deeper', all > n);
+  };
+  new ResizeObserver(fit).observe(row); row.addEventListener('scroll', () => s.classList.toggle('atend', row.scrollTop + row.clientHeight > row.scrollHeight - 8), { passive: true });
+}
 async function worldPage(mine, id) {
   view.replaceChildren(busy('Cargando…'));
   const w = await tmdb.world(id); if (mine !== turn) return;
@@ -361,7 +369,7 @@ addEventListener('wheel', e => {
 }, { passive: true });
 
 // Tele: arriba y abajo pasan siempre de una fila a la siguiente, y cada fila recuerda dónde estabas.
-let barFrom = null; const rail = () => document.documentElement.dataset.bar === 'lado' && innerWidth > 900;
+let barFrom = null, sideFrom = null; const rail = () => document.documentElement.dataset.bar === 'lado' && innerWidth > 900;
 nav.on.step = (key, el) => {
   const panel = key === 'ArrowLeft' && el.closest?.('.panel');
   if (panel && !el.matches('input:not([readonly])')) { // desde un apartado de Ajustes se vuelve a su nombre, no al que quede más cerca
@@ -369,6 +377,12 @@ nav.on.step = (key, el) => {
     if (!side) { document.querySelector('.parts [aria-pressed=true]').focus(); return true; }
   }
   if (!document.querySelector('.overlay')) {
+    // En la ficha, de los botones de la izquierda se pasa al episodio donde estabas, al que toca ver o al primero; y en las fuentes, a la primera.
+    if (key === 'ArrowRight' && el.closest?.('.duo>.side')) {
+      const list = [...el.closest('.duo').querySelectorAll('.stack:not([hidden])>.eps,.stack:not([hidden])>.opts:not(.infos)')].find(x => x.getClientRects().length), rows = list ? [...list.querySelectorAll('a.ep,.opt')] : [], due = view.querySelector('.cont')?.getAttribute('href');
+      const to = rows.includes(sideFrom) ? sideFrom : rows.find(x => due && x.getAttribute('href') === due) || rows[0]; if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest', behavior: nav.glide() }); return true; }
+    }
+    if (key === 'ArrowLeft' && el.matches?.('a.ep,.opt')) sideFrom = el;
     const go2 = e => { e.focus({ preventScroll: true }); if (!nav.on.focus(e)) e.scrollIntoView({ block: 'nearest', behavior: nav.glide() }); return true; }, seen = l => [...l].filter(x => x.getClientRects().length);
     // Universos al lado de la portada: es una cuadrícula, no una fila.
     const tiles = el.closest?.('.beside .row');
@@ -531,7 +545,7 @@ function browse(mine, type) {
     trec: () => on && trakt.linked() && lazyShelf('Recomendadas para ti', () => trakt.forYou(), mine), tmes: () => on && trakt.ready() && lazyShelf('Más vistas este mes', () => trakt.month(), mine),
     addons: () => ext.rows().map(addonRow), ...Object.fromEntries(LISTS.map(id => [id, () => base.filter(r => r[2] === id).map(([n, f]) => lazyShelf(n, f, mine))])),
   };
-  const beside = !type && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) make.worlds = () => null;
+  const beside = !type && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) { make.worlds = () => null; whole(beside); }
   const body = type ? [on && !tv && cats(type, tmdb.genres(type)), ...(on ? tmdb.rows(type) : []).map(([n, f]) => lazyShelf(n, f, mine)), ...(kid ? [] : ext.rows(type).map(addonRow)), on && tv && cats(type, tmdb.genres(type))] : homeRows().filter(([id]) => shows(id)).map(([id]) => make[id]());
   const rows = body.flat().filter(Boolean);
   view.classList.add('rows');
