@@ -1,3 +1,3 @@
 Mejoras
-- La página de configurar Nemo tiene un botón, «Cosas a tener en cuenta», en el apartado de Addons, y ya no lleva el de copiar el enlace.
-- «Hacerlo con el móvil» está también en el programa de PC y Mac, en Claves y addons.
+- «Claves y addons», mucho más limpio en todos los aparatos: cada cuenta es una fila con su estado y se abre al pulsarla.
+- La página del móvil para configurar la tele, igual: las cuentas van plegadas.

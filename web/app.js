@@ -1128,7 +1128,9 @@ function appIcon() { const id = store.shared('icon', ''); if (!ICONSET.some(x =>
 
 const TMDB_KEY = 'https://www.themoviedb.org/settings/api';
 function settings(mine, part) {
-  const again = () => mine === turn && settings(mine, part);
+  const again = () => { if (mine !== turn) return; const k = popup?.from?.dataset.acc; closeMenu(false); settings(mine, part); if (k) document.querySelector(`[data-acc=${k}]`)?.focus({ preventScroll: true }); };
+  let asking = '', accs = []; // asking: la cuenta que está esperando un código
+  const hold = box => { const d = box.closest('.drawer'); if (d && !d.contains(document.activeElement)) (box.querySelector('button,a,input') || d.querySelector('.dclose')).focus({ preventScroll: true }); };
   const adBox = h('div', { class: 'box' });
   const adForm = () => {
     if (store.secret('alldebrid')) {
@@ -1138,19 +1140,17 @@ function settings(mine, part) {
     } else adBox.replaceChildren(h('p', {}, 'Recibirás un código para confirmar en la web de AllDebrid. Aquí no se escribe ninguna contraseña.'), h('button', { class: 'main', onclick: pin }, 'Conectar AllDebrid'));
   };
   async function pin() {
-    adBox.replaceChildren(busy('Pidiendo un código…'));
+    asking = 'ad'; adBox.replaceChildren(busy('Pidiendo un código…')); hold(adBox);
     try {
       const p = pending.get() || await ad.pinStart(), site = webUrl(p.base_url) || 'https://alldebrid.com/pin/', full = webUrl(p.user_url) || site; pending.set({ pin: p.pin, check: p.check, base_url: p.base_url, user_url: p.user_url, until: Date.now() + p.expires_in * 1000 });
       // En un móvil la propia web de AllDebrid se abre con el código ya puesto: basta con confirmar y volver.
       if (hand || (!tv && matchMedia('(pointer:coarse)').matches)) adBox.replaceChildren(h('p', {}, 'Pulsa el botón, confirma en la web de AllDebrid y vuelve aquí. Se conecta solo.'), h('a', { class: 'btn main', href: full, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir AllDebrid y confirmar'), h('p', { class: 'fine' }, 'Si te pide un código: ', h('strong', { class: 'code' }, p.pin)), busy('Esperando tu confirmación…'));
       else adBox.replaceChildren(tv ? h('p', {}, 'Escanea el código con el móvil, o entra en ' + site.replace(/^https?:\/\//, '') + ' y escribe:') : h('p', {}, 'Entra en ', h('a', { href: full, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' con el móvil o el PC y escribe:'),
         h('div', { class: 'pair' }, tv ? qr(full) : null, h('p', { class: 'pin' }, p.pin)), busy('Esperando tu confirmación…'));
-      if (tv) adBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
       if (await waitPin(p, mine)) { toast('AllDebrid conectado.'); return again(); }
-      if (mine === turn) { pending.set(null); toast('El código ha caducado. Pide otro.'); adForm(); }
-    } catch (e) { pending.set(null); if (mine === turn) { toast(e.message); adForm(); } }
+      if (mine === turn) { pending.set(null); toast('El código ha caducado. Pide otro.'); asking = ''; adForm(); hold(adBox); }
+    } catch (e) { pending.set(null); if (mine === turn) { toast(e.message); asking = ''; adForm(); hold(adBox); } }
   }
-  adForm();
   const form = (label, hint, attrs, text, save) => {
     const input = h('input', { 'aria-label': label, placeholder: hint, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
     return h('form', { class: 'line', onsubmit: async e => { e.preventDefault(); const v = input.value.trim(); if (!v) return; try { toast(await save(v)); again(); } catch (x) { toast(x.message); } } }, input, h('button', { class: 'main' }, text));
@@ -1160,7 +1160,7 @@ function settings(mine, part) {
   const pasteTmdb = async () => { try { const v = (native?.clip ? native.clip() : await navigator.clipboard.readText()).trim(); if (!v) throw new Error('No hay nada copiado.'); if (!/^[\w.-]{20,}$/.test(v)) throw new Error('Lo copiado no parece una clave de TMDB.'); toast(await saveTmdb(v)); again(); } catch (e) { toast(e.name === 'NotAllowedError' ? 'El navegador no deja pegar. Mantén pulsado el cuadro y elige Pegar.' : e.message); } };
   const tm = () => store.secret('tmdb')
     ? [h('p', {}, 'Conectado.'), h('button', { onclick: async () => { await store.setSecret('tmdb', ''); again(); } }, 'Quitar clave')]
-    : [h('p', {}, 'Carátulas, sinopsis y temporadas. La clave es gratuita: entra con tu cuenta de TMDB, cópiala y pégala aquí.'),
+    : [h('p', {}, 'La clave es gratuita: entra con tu cuenta de TMDB, cópiala y pégala aquí.'),
       tv ? h('div', { class: 'mini' }, qr(TMDB_KEY), h('p', {}, 'Escanéalo para abrir tu clave en el móvil: themoviedb.org/settings/api'))
         : h('a', { class: 'btn', href: TMDB_KEY, target: '_blank', rel: 'noopener noreferrer' }, 'Conseguir mi clave de TMDB'),
       !tv && (native?.clip || navigator.clipboard?.readText) ? h('button', { class: 'main', onclick: pasteTmdb }, icon('paste'), 'Pegar la clave copiada') : null,
@@ -1171,13 +1171,14 @@ function settings(mine, part) {
   drawAddons();
   const state = h('ul', { class: 'state' }), drawState = () => { const s = setupState(); state.replaceChildren(h('li', {}, 'AllDebrid: ' + (s.alldebrid ? 'conectado' : 'sin conectar')), h('li', {}, 'TMDB: ' + (s.tmdb ? 'conectado' : 'sin conectar')), h('li', {}, 'Addons: ' + (s.addons.join(', ') || 'ninguno'))); };
   const kid = store.kid(), people = h('div', { class: 'box wide-box' });
-  const remote = native?.setupStart && !kid && !hand ? pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }) : null;
+  const sync = () => { drawAddons(); accs.forEach(b => b.paint()); if (adBox.isConnected && (asking !== 'ad' || store.secret('alldebrid'))) { asking = ''; adForm(); hold(adBox); } drawState(); if (people.idle) listPeople(); };
+  const remote = native?.setupStart && !kid && !hand ? pair(mine, sync) : null;
   // El botón de boton.js. En la tele abre su apartado «Desde el móvil», y la página que sale ahí lleva el mismo botón.
   const byPhone = () => kid ? null : tv ? (remote ? h('a', { class: 'btn byphone', href: '#/ajustes/movil' }, icon('phone'), TEXTO_BOTON) : null) : !OURS ? h('a', { class: 'btn byphone', href: PHONE_MOVIL, target: '_blank', rel: 'noopener noreferrer' }, icon('phone'), TEXTO_BOTON) : hand || twoUp() ? h('a', { class: 'btn byphone', href: '#/enlazar/aqui' }, icon('phone'), TEXTO_BOTON) : enlace.possible() ? h('button', { class: 'byphone', onclick: async e => {
     const b = e.currentTarget, tab = native ? null : window.open('about:blank', '_blank'); b.disabled = true; // la pestaña se abre ya: después el navegador la bloquearía
     try {
       if (pairing?.mine !== mine) { const line = await enlace.wait((text, answer) => { const me = pairing; if (me?.line === line) { const id = ++me.n; me.out.set(id, answer); globalThis.__remote(id, text); } }, !native); if (mine !== turn) { line.stop(); throw new Error('Has salido de Ajustes.'); }
-        pair(mine, () => { drawAddons(); adForm(); drawState(); if (people.idle) listPeople(); }, PHONE + line.path); Object.assign(pairing, { line, n: 0, out: new Map() }); }
+        pair(mine, sync, PHONE + line.path); Object.assign(pairing, { line, n: 0, out: new Map() }); }
       if (tab) { tab.opener = null; tab.location.replace(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? pairing.url : pairing.url.replace(/^[^#]*/, location.href.replace(/#.*/, ''))); } else window.open(pairing.url, '_blank');
       toast('Enlace abierto. Deja Ajustes abierto hasta terminar.');
     } catch (x) { tab?.close(); toast(x.message); } b.disabled = false;
@@ -1187,18 +1188,23 @@ function settings(mine, part) {
   function trDraw() {
     if (trakt.linked()) return trBox.replaceChildren(h('p', {}, 'Conectado. En Inicio salen «Recomendadas para ti» y «Más vistas este mes», y en cada ficha, los comentarios.'), h('button', { onclick: async () => { await trakt.drop(); fresh2(); again(); } }, 'Desconectar'));
     const linkBtn = h('button', { class: 'main', onclick: async () => {
-      trBox.replaceChildren(busy('Pidiendo un código…'));
+      asking = 'tr'; trBox.replaceChildren(busy('Pidiendo un código…')); hold(trBox);
       try { const d = await trakt.ask(), site = webUrl(d.verification_url) || 'https://trakt.tv/activate';
         trBox.replaceChildren(h('p', {}, 'Entra en ', tv ? site.replace(/^https?:\/\//, '') : h('a', { href: site, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' y escribe:'), h('div', { class: 'pair' }, tv ? qr(site) : null, h('p', { class: 'pin' }, d.user_code)), busy('Esperando tu confirmación…'));
-        if (await trakt.wait(d, () => mine === turn)) { toast('Trakt conectado.'); fresh2(); return again(); } if (mine === turn) { toast('El código ha caducado. Pide otro.'); trDraw(); }
-      } catch (e) { if (mine === turn) { toast(e.message); trDraw(); } } } }, 'Entrar con mi cuenta');
+        if (await trakt.wait(d, () => mine === turn)) { toast('Trakt conectado.'); fresh2(); return again(); } if (mine === turn) { toast('El código ha caducado. Pide otro.'); asking = ''; trDraw(); hold(trBox); }
+      } catch (e) { if (mine === turn) { toast(e.message); asking = ''; trDraw(); hold(trBox); } } } }, 'Entrar con mi cuenta');
     if (trakt.ready()) return trBox.replaceChildren(h('p', {}, 'Claves guardadas: ya tienes «Más vistas este mes» y los comentarios. Entra con tu cuenta para ver tus recomendaciones.'), h('div', { class: 'actions' }, linkBtn, h('button', { onclick: async () => { await trakt.drop(); again(); } }, 'Quitar claves')));
     const a = h('input', { type: 'text', placeholder: 'Client ID', 'aria-label': 'Client ID de Trakt', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' }), b = h('input', { type: 'password', placeholder: 'Client Secret', 'aria-label': 'Client Secret de Trakt', autocomplete: 'off' });
-    trBox.replaceChildren(h('p', {}, 'Recomendaciones, lo más visto del mes y comentarios. Trakt pide que cada persona cree su propia aplicación gratuita: entra, pulsa «New Application» y copia aquí las dos claves.'),
+    trBox.replaceChildren(h('p', {}, 'Trakt pide que cada persona cree su aplicación gratuita: entra, pulsa «New Application» y copia aquí las dos claves.'),
       tv ? '' : h('div', { class: 'facts2 mono' }, [['Name', 'Nemo'], ['Redirect uri', 'urn:ietf:wg:oauth:2.0:oob'], ...(native ? [] : [['Javascript (cors) origins', location.origin]])].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
       tv ? h('div', { class: 'mini' }, qr((remote || 'https://trakt.tv/oauth/applications') + (remote ? '#trakt' : '')), h('p', {}, 'Escanéalo para hacerlo desde el móvil.')) : h('a', { class: 'btn', href: 'https://trakt.tv/oauth/applications', target: '_blank', rel: 'noopener noreferrer' }, 'Crear mi aplicación en Trakt'),
-      h('form', { class: 'stack', onsubmit: async e => { e.preventDefault(); try { await trakt.setKeys(a.value.trim(), b.value.trim()); toast('Claves guardadas.'); fresh2(); trDraw(); } catch (x) { toast(x.message); } } }, a, b, h('div', {}, h('button', { class: 'main' }, 'Guardar'))));
+      h('form', { class: 'stack', onsubmit: async e => { e.preventDefault(); try { await trakt.setKeys(a.value.trim(), b.value.trim()); toast('Claves guardadas.'); fresh2(); trDraw(); sync(); hold(trBox); } catch (x) { toast(x.message); } } }, a, b, h('div', {}, h('button', { class: 'main' }, 'Guardar'))));
   }
+  // Una fila por cuenta, con su estado. Al pulsarla se abre su panel.
+  const acc = (id, name, hint, on, body, half) => { const b = lin(name, hint, () => on() ? 'Conectado' : half?.() || 'Sin conectar', () => drawer(b, name, hint, body())), paint = b.paint; b.dataset.acc = id; b.paint = () => { paint(); b.querySelector('.val').classList.toggle('set', on()); }; b.paint(); return b; };
+  accs = [acc('ad', 'AllDebrid', 'Tus archivos y enlaces guardados.', () => !!store.secret('alldebrid'), () => { if (asking !== 'ad') adForm(); return adBox; }),
+    acc('tm', 'TMDB', 'Carátulas, sinopsis y temporadas.', () => !!store.secret('tmdb'), tm),
+    acc('tr', 'Trakt', 'Opcional: recomendaciones, lo más visto y comentarios.', () => trakt.linked(), () => { if (asking !== 'tr') trDraw(); return trBox; }, () => trakt.ready() && 'Falta entrar')];
   const lines = (...k) => h('div', { class: 'lines' }, k.flat()), hasKeys = !!store.secret('tmdb');
   const catsOf = () => { const v = store.pref('home.genres', null); return v === null ? tmdb.GENRES.movie.map(([id]) => catKey('movie', id)) : v.split(',').filter(Boolean); };
   const LANGS = [['', 'La del vídeo'], ['es', 'Español'], ['en', 'Inglés'], ['ca', 'Catalán'], ['fr', 'Francés'], ['de', 'Alemán'], ['it', 'Italiano'], ['pt', 'Portugués'], ['ja', 'Japonés'], ['ko', 'Coreano']], wide = matchMedia('(min-width:901px)').matches, phoneWide = !tv && matchMedia('(min-width:901px)').matches;
@@ -1246,13 +1252,13 @@ function settings(mine, part) {
     audio: ['Audio y subtítulos', () => lines(choose('lang.audio', 'Idioma del audio', 'El que se elige al empezar. En cada serie se recuerda lo último que pongas.', LANGS, ''), choose('lang.text', 'Subtítulos', 'Los que se ponen al empezar, si el vídeo o tus addons los tienen.', [['', 'Los del vídeo'], ['off', 'Desactivados'], ...LANGS.slice(1)], ''), choose('sub.size', 'Tamaño de los subtítulos', '', [[.75, 'Pequeño'], [1, 'Normal'], [1.3, 'Grande'], [1.65, 'Muy grande']], 1), sw('sub.back', 'Fondo en los subtítulos', 'Una caja oscura detrás del texto.', false))],
   };
   const panels = {
-    conectores: ['Claves y addons', () => { trDraw(); return [h('section', {}, h('h2', {}, 'AllDebrid'), adBox), h('section', {}, h('h2', {}, 'TMDB'), tm()), h('section', {}, h('h2', {}, 'Trakt'), trBox),
-      h('section', { id: 'addons' }, h('h2', {}, 'Addons'), h('p', {}, 'Compatible con addons de Stremio que den enlaces de vídeo directos. Tú eliges cuáles, y respondes de tener derecho a ver lo que ofrecen.'),
+    conectores: ['Claves y addons', () => [lines(accs),
+      h('section', { id: 'addons' }, h('h2', {}, 'Addons'), h('p', {}, 'Addons de Stremio con enlaces directos. Respondes de lo que añadas.'),
         h('div', { class: 'addrow' }, form('Dirección del addon', 'https://…/manifest.json', { type: 'text', inputmode: 'url' }, 'Añadir', async v => (await ext.install(v)).name + ' añadido.'),
           byPhone()), addonList), // el botón de boton.js, junto a «Añadir»
-      h('section', {}, h('h2', {}, 'Cómo se ven las fuentes'), lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente.', true), choose('src.pos', 'Posición de las etiquetas', 'Calidad, idioma y tamaño.', [['arriba', 'Arriba'], ['abajo', 'Abajo']], 'arriba'), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre.', false, { after: v => v && ext.logos() }))),
-      remote ? h('div', { class: 'mini' }, qr(remote), h('p', {}, 'Escanéalo para configurarlo todo desde el móvil.')) : null,
-      h('p', { class: 'fine' }, store.encrypted() ? 'Tus claves y addons se guardan cifrados en este dispositivo.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este dispositivo.')]; }],
+      lines(lin('Cómo se ven las fuentes', 'Tamaño, etiquetas y logotipo.', null, b => { const box = h('div', { class: 'swatches' }), draw = () => box.replaceChildren(...[['arriba', 'Arriba'], ['abajo', 'Abajo']].map(([v, n]) => h('button', { 'aria-pressed': String(store.pref('src.pos', 'arriba') === v), onclick: () => { store.setPref('src.pos', v); fresh2(); draw(); box.querySelector('[aria-pressed=true]').focus({ preventScroll: true }); } }, n))); draw();
+        drawer(b, 'Cómo se ven las fuentes', '', [lines(sw('src.size', 'Tamaño del archivo', 'Junto a la calidad de cada fuente', true), sw('src.logo', 'Logotipo del addon', 'Junto a su nombre', false, { after: v => v && ext.logos() })), h('div', { class: 'dsub' }, h('h3', {}, 'Etiquetas de calidad e idioma'), box)]); })),
+      h('p', { class: 'fine' }, store.encrypted() ? 'Todo se guarda cifrado en este aparato.' : 'Aviso: aquí no se puede cifrar. Tus claves se guardan sin cifrar en este aparato.')]],
     ...names4,
     perfiles: ['Perfiles', () => { listPeople(); return h('section', {}, h('h2', {}, 'Perfiles'), h('p', {}, 'Cada perfil guarda sus colores, su Inicio, sus favoritos y lo que ha dejado a medias. Las cuentas y los addons son comunes.'), people, lines(sw('remember', 'Recordar el último perfil', 'Al abrir Nemo entra solo en él, si no tiene PIN.', false, { shared: true }))); }],
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
@@ -1342,15 +1348,6 @@ function settings(mine, part) {
   }
   // En el móvil: el nombre del apartado arriba, las cuentas plegadas y los textos largos recogidos.
   function lighten(id) {
-    if (id === 'conectores') {
-      const state = { AllDebrid: () => !!store.secret('alldebrid'), TMDB: () => !!store.secret('tmdb'), Trakt: () => trakt.linked() }, box = h('div', { class: 'lines' });
-      [...panel.children].filter(s => state[s.firstChild?.textContent]).forEach(s => {
-        const name = s.firstChild.textContent, val = h('span', { class: 'val' }), body = h('div', { class: 'foldbody', hidden: name !== 'TMDB' || state.TMDB() || null }), paint = () => { const on = state[name](); val.textContent = on ? 'Conectado' : 'Sin conectar'; val.classList.toggle('set', on); };
-        const top = h('button', { class: 'lin', 'aria-expanded': String(!body.hidden), onclick: () => { body.hidden = !body.hidden; top.setAttribute('aria-expanded', String(!body.hidden)); } }, say(name), val, icon('next'));
-        s.firstChild.remove(); body.append(...s.childNodes); new MutationObserver(paint).observe(body, { childList: true, subtree: true }); paint(); box.append(h('div', { class: 'fold' }, top, body)); s.remove();
-      });
-      panel.prepend(box);
-    }
     if (panel.querySelector('h2')?.textContent !== panels[id][0]) panel.prepend(h('h2', { class: 'ptitle' }, panels[id][0]));
     panel.querySelectorAll('section>p,.panel>p').forEach(p => { if (p.textContent.length < 90 || p.textContent.startsWith('Aviso')) return; p.classList.add('cut'); p.after(h('button', { class: 'readmore', onclick: e => { p.classList.remove('cut'); e.currentTarget.remove(); } }, 'Leer más')); });
   }

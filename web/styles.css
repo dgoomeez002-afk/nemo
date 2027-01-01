@@ -300,3 +300,8 @@ html:not(.tv) .panel{gap:18px}.panel .ptitle,.panel section>h2:first-child{font-
 .linkpage{max-width:640px}.linkpage section{display:grid;gap:12px;justify-items:start;padding:18px;border-radius:18px;border:1px solid var(--line);background:rgba(var(--deep),.45)}@media(max-width:600px){.linkpage .line{flex-wrap:wrap}}
 @media(max-width:900px){.addrow .line{flex-basis:100%}.addrow .byphone{width:100%;justify-content:center}}
 .lhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;width:100%}.lhead h2{margin-bottom:12px}.lhead p{overflow-wrap:anywhere}@media(max-width:600px){.lhead{grid-template-columns:minmax(0,1fr)}.lhead .btn{justify-content:center}}
+.panel .lin[data-acc]>.val:not(.set){color:var(--soft);font-weight:500}.addons{border-radius:18px;border:1px solid var(--line);background:rgba(var(--deep),.45);overflow:hidden;width:100%}.addons:empty{display:none}.addons .addon{padding:12px 20px}.addons .addon:first-child{border-top:0}
+.drawer .dbody>.box{display:grid;gap:16px;justify-items:start;grid-template-columns:minmax(0,1fr)}.drawer .dbody>.btn,.drawer .dbody>button:not(.lin){align-self:flex-start}.drawer .dbody form{width:100%}.drawer .dbody form.stack input{width:100%}.drawer .qr{width:min(220px,60vw)}
+.drawer .mini p{flex:1;min-width:0;overflow-wrap:anywhere}.drawer .line input{min-width:0;flex:1 1 0}
+@media(max-width:900px){html:not(.tv) .addrow .line button{flex:1 1 100%;justify-content:center}}
+.drawer .pin{color:var(--brass);font-size:2.2rem;font-weight:700;letter-spacing:.12em;line-height:1.1}.drawer .pair{gap:24px}
