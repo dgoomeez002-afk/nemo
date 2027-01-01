@@ -1474,7 +1474,7 @@ function askExit() {
   if (!native?.exit) return false;
   exitAt = Date.now(); openMenu(document.activeElement, '¿Quieres salir de Nemo?', '', [['No', null], ['Sí, salir', () => native.exit()]]); popup.box.dataset.leave = '1'; return true;
 }
-globalThis.__back = () => { if (popup?.box.dataset.leave && Date.now() - exitAt < 1200) { exitAt = Date.now(); return true; } // pulsando sin parar, la pregunta se queda
+globalThis.__back = () => { if (popup?.box.dataset.leave && Date.now() - exitAt < 1800) { exitAt = Date.now(); return true; } // pulsando sin parar, la pregunta se queda
   const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return askExit(); if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return askExit(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
