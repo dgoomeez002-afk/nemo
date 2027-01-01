@@ -323,3 +323,8 @@ html:not(.tv) .panel{gap:18px}.panel .ptitle,.panel section>h2:first-child{font-
 .tv .menu>:first-child:not(:focus){background:none}
 .tv.ficha .duo>.stack>.eps,.tv.ficha .duo>.stack>.opts{-webkit-mask-image:linear-gradient(#000 calc(100% - 46px),transparent);mask-image:linear-gradient(#000 calc(100% - 46px),transparent);scroll-padding-bottom:54px;padding-bottom:50px}
 .voling .pask{visibility:hidden}
+/* Tablet: el alto real de la pantalla (Safari resta su barra), el menú de abajo con todo y sin efectos de ratón que se queden pegados. */
+@supports (height:100dvh){body{min-height:100dvh}.ficha:not(.tv) body{height:100dvh}.fleft,.pside{max-height:calc(100dvh - 104px)}.tmenu>div{max-height:calc(100dvh - 24px)}html:not(.tv) .parts{max-height:calc(100dvh - 150px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}.tv .fleft,.tv .pside{max-height:calc(100dvh - 90px)}}
+@media(min-width:600px) and (max-width:900px){.tabs a.wide{display:block!important}#view .narrow{display:none!important}}
+@media(hover:none){html:not(.tv) .menu>:hover:not(:focus-visible){background:none}html:not(.tv) .menu>:first-child:hover{background:#ffffff24}.player .pbtn:hover,.player .pplay:hover{background:none}.player .pbtn:active,.player .pplay:active{background:#ffffff26}.people button:hover:not(:focus-visible) .face{transform:none}}
+@media(min-width:901px) and (pointer:coarse){html:not(.tv).ficha .duo>.stack>.eps,html:not(.tv).ficha .duo>.stack>.opts{-webkit-mask-image:linear-gradient(#000 calc(100% - 46px),transparent);mask-image:linear-gradient(#000 calc(100% - 46px),transparent);padding-bottom:50px}}
