@@ -1,5 +1,6 @@
-Mejoras
-- Tablet e iPad: al girar la pantalla o usar la pantalla dividida, la página se adapta sola. Si hay un vídeo puesto, sigue.
-- iPad: la pantalla completa mantiene los controles de Nemo cuando Safari lo permite, y la barra de Safari ya no tapa el final de la página.
-- En vertical, el menú de abajo incluye Series y Películas.
-- Fuera las ayudas de teclado y de ratón en pantallas táctiles, y los botones ya no se quedan marcados al tocarlos.
+Novedades
+- Si una fuente no funciona, Nemo prueba sola otra parecida y sigue por el mismo punto. Se puede quitar en Ajustes.
+- Favoritos se divide en Series y Películas.
+
+Arreglos
+- «Cargar más» ya no te devuelve arriba del todo: se sigue por lo que acaba de llegar.

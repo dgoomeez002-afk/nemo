@@ -26,7 +26,7 @@ function step(key) {
     const l = [...line.querySelectorAll(SEL)], to = l[l.indexOf(cur) + dx]; if (to) { land(to); return true; }
   }
   const els = all();
-  if (!els.includes(cur)) { (els.find(e => e.closest('#view,.overlay')) || els[0])?.focus(); return true; }
+  if (!els.includes(cur)) { const l = els.filter(e => e.closest('#view,.overlay')); (l.find(inView) || l[0] || els[0])?.focus(); return true; } // sin selección, se sigue por lo que se ve
   const a = cur.getBoundingClientRect(); let best, score = Infinity;
   // Arriba y abajo no saltan de columna: ni en Ajustes, ni al editar un perfil, ni en la ficha.
   const walls = dy ? [['.parts,.panel,.side,.duo>.stack', '.prefs,.duo'], ['.cols>*', '.cols'], ['.fleft,.fright', '.finder']].map(([c, s]) => { const col = cur.closest(c); return [col, col?.closest(s)]; }).filter(([, s]) => s) : [];
