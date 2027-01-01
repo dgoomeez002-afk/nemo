@@ -105,6 +105,7 @@ final class NativePlayer {
             case "pause": player.pause(); break;
             case "seek": player.seekTo((long) (a * 1000)); break;
             case "speed": player.setPlaybackSpeed((float) a); break;
+            case "volume": player.setVolume((float) Math.max(0, Math.min(1, a))); break;
             case "fit": view.setResizeMode(a == 1 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : a == 2 ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT); break;
             case "audio": select(C.TRACK_TYPE_AUDIO, (int) a, (int) b); break;
             case "text": select(C.TRACK_TYPE_TEXT, (int) a, (int) b); break;

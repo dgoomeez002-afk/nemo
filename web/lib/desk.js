@@ -34,7 +34,7 @@ export function deskEngine(on, box) {
       if (!v || !(info.dur > 0) || simple || (!mine && (!plays(`video/mp4; codecs="${mime(v)}"`) || /webm/.test(info.format)))) { real = webEngine(on, box); real.load(url, pos); } else { real = muxEngine(on, box, info, v, a, t, media); real.load(url, pos, head); }
       for (const [n, x] of waiting.splice(0)) real[n]?.(...x);
     },
-    play: later('play'), pause: later('pause'), seek: later('seek'), speed: later('speed'), fit: later('fit'), audio: later('audio'), text: later('text'),
+    play: later('play'), pause: later('pause'), seek: later('seek'), speed: later('speed'), fit: later('fit'), volume: later('volume'), audio: later('audio'), text: later('text'),
     destroy() { dead = true; turn++; real?.destroy(); },
   };
 }
@@ -96,6 +96,7 @@ function muxEngine(on, box, info, v, audios, texts, media) {
     video, say: t => txt ? cues.filter(c => t >= c.a && t < c.b).map(c => c.s.replace(/<[^>]*>|\{\\[^}]*\}/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).join('\n') : '',
     async load(u, pos, hd) { url = u; head = hd; await build(); if (!dead) { video.play().catch(() => {}); start(pos > 5 ? pos : 0); } },
     play: () => { video.play().catch(() => {}); }, pause: () => video.pause(), speed: x => { video.defaultPlaybackRate = video.playbackRate = x; }, fit: i => { video.style.objectFit = ['contain', 'cover', 'fill'][i]; },
+    volume: x => { video.muted = x === 0; video.volume = x; },
     seek(t) { ended = false; if (target == null && has(t)) { video.currentTime = t; send(); } else start(t); },
     audio(t) { if (t.s === aud) return; aud = t.s; start(where()); }, text(t) { const s = t?.s || null; if (s === txt) return; txt = s; if (s) start(where()); else { cues = []; send(); } },
     destroy() { dead = true; turn++; clearInterval(timer); removeEventListener('message', heard); if (id) media.close(id); video.pause(); const u = video.src; video.removeAttribute('src'); video.load(); URL.revokeObjectURL(u); video.remove(); },

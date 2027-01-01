@@ -28,7 +28,7 @@ export function androidEngine(on) {
   const cmd = (name, a = 0, b = 0) => native.player(name, a, b);
   return {
     load: (url, pos, headers) => { native.load(JSON.stringify({ n, url, pos, headers, rate: pref('play.rate', false) })); cmd('sub', pref('sub.size', 1), pref('sub.back', false) ? 1 : 0); },
-    play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i),
+    play: () => cmd('play'), pause: () => cmd('pause'), seek: t => cmd('seek', t), speed: x => cmd('speed', x), fit: i => cmd('fit', i), volume: x => cmd('volume', x),
     audio: t => cmd('audio', t.g, t.t), text: t => t ? cmd('text', t.g, t.t) : cmd('text', -1),
     destroy() { cmd('stop'); globalThis.__player = () => {}; },
   };
@@ -59,6 +59,7 @@ export function webEngine(on, box) {
       video.play().catch(() => {});
     },
     play: () => video.play().catch(() => {}), pause: () => video.pause(), seek: t => { video.currentTime = t; }, speed: x => { video.defaultPlaybackRate = video.playbackRate = x; }, fit: i => { video.style.objectFit = ['contain', 'cover', 'fill'][i]; },
+    volume: x => { video.muted = x === 0; video.volume = x; },
     audio: t => { if (hls) hls.audioTrack = t.i; else [...(video.audioTracks || [])].forEach((a, i) => { a.enabled = i === t.i; }); send(); },
     text: t => { [...video.textTracks].forEach((a, i) => { a.mode = t && i === t.i ? 'showing' : 'disabled'; }); send(); },
     destroy() { dead = true; clearInterval(timer); hls?.destroy(); video.removeAttribute('src'); video.load(); video.remove(); },
