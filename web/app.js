@@ -1468,7 +1468,14 @@ function route() {
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give, enlazar: linkPage }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
-globalThis.__back = () => { const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return false; if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return false; };
+// Atrás en la primera pantalla: la app de Android no se cierra sin preguntar.
+let exitAt = 0;
+function askExit() {
+  if (!native?.exit) return false;
+  exitAt = Date.now(); openMenu(document.activeElement, '¿Quieres salir de Nemo?', '', [['No', null], ['Sí, salir', () => native.exit()]]); popup.box.dataset.leave = '1'; return true;
+}
+globalThis.__back = () => { if (popup?.box.dataset.leave && Date.now() - exitAt < 1800) { exitAt = Date.now(); return true; } // pulsando sin parar, la pregunta se queda
+  const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return askExit(); if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return askExit(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.
