@@ -20,6 +20,12 @@ const FITS = ['Original (con bandas negras)', 'Ampliada (recorta los bordes)', '
 
 // media: { url, title, heading, episode, logo, overview, key, info, quality, vid (tt…:temporada:episodio, para los saltos), series, subtitles, headers, streams, convert, onclose,
 // next: { peek() => { label }, find() => media o null, open(): su página, auto }, onnext(media), carry: { speed, sleep, sleepAt, fit, quiet }, timeup(seguir) }
+// Flecha en círculo con el 10 dentro: retroceder, y su reflejo para avanzar.
+function ten(ahead) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="ic ten" viewBox="0 0 24 24" aria-hidden="true"><g${ahead ? ' transform="matrix(-1 0 0 1 24 0)"' : ''}><path d="M3.3 14.8A9 9 0 1 0 4 8.700"/><path d="M3 4.900 4 8.700 7.800 7.700"/></g><path d="M8.300 10.400 10 9.300V15.700"/><rect x="12.300" y="9.300" width="3.700" height="6.400" rx="1.850"/></svg>`;
+  return t.content.firstChild;
+}
 export function play(media) {
   if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
@@ -53,6 +59,8 @@ export function play(media) {
   function hush() { if (vol === 0) return loud(50); quiet = !quiet; setVol(); wake(); }
   const pp = h('button', { class: 'pplay', tabindex: '-1', onclick: () => toggle() }), time = h('span', {}), chap = h('small', { class: 'pchap' }), hint = h('small', { class: 'phint' }), left = h('span', { class: 'pleft' }), ends = h('small', {});
   const skip = h('button', { class: 'skip main', tabindex: '-1', hidden: true, onclick: () => leap() });
+  // Encima de la barra, a la derecha: saltar la introducción y pasar de episodio.
+  const nextBtn = media.next && !tv ? h('button', { class: 'pnext', tabindex: '-1', hidden: true, 'aria-label': 'Siguiente episodio', onclick: () => nextNow() }, h('span', {}, 'Siguiente', h('span', { class: 'wideonly' }, ' episodio')), icon('skipnext')) : null, ask = div('pask', skip, nextBtn);
   const problem = h('div', { class: 'problem', hidden: true });
   const upIn = h('small', { 'aria-live': 'off' }), upName = h('strong', {}), upKeys = h('small', {}), upBox = h('div', { class: 'upnext', role: 'status', hidden: true }, upIn, upName, tv ? upKeys
     : h('div', { class: 'actions' }, h('button', { class: 'main', tabindex: '-1', onclick: () => nextNow() }, 'Ver ahora'), h('button', { tabindex: '-1', onclick: () => dropNext() }, 'Cancelar')));
@@ -64,11 +72,13 @@ export function play(media) {
   const away = h('div', { class: 'away', hidden: true });
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
     tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), sendTo, kidAt, nowAt);
-  const touch = tv ? {} : { less: btn('−10', 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn('+10', 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
+  const touch = tv ? {} : { less: btn(ten(false), 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn(ten(true), 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, volBox, time, chap, hint, left, ends, touch.menu, touch.full));
-  const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, skip, upBox, sheet, problem);
+  const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, ask, upBox, sheet, problem);
   if (!store.pref('play.info', true)) box.classList.add('noinfo'); if (!store.pref('src.tags', true)) badges.hidden = true;
   document.body.append(box); document.documentElement.classList.add('playing');
+  // La altura de la barra, para apoyar encima esos botones.
+  new ResizeObserver(() => { const r = rail.getBoundingClientRect(); if (r.height) box.style.setProperty('--bar', Math.round(box.getBoundingClientRect().bottom - r.top) + 'px'); }).observe(box);
   const here = () => native?.load ? androidEngine(state) : deskEngine(state, box);
   let screen = media.carry?.cast || null, engine = screen ? castEngine(state, screen, media, media.carry.attached) : here();
   hideBar(); if (!screen) native?.screen?.(true);
@@ -184,6 +194,8 @@ export function play(media) {
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand ? '' : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '' : '  ·  F pantalla completa');
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
+    if (nextBtn) { nextBtn.hidden = !ep || mode !== '' || !upBox.hidden || leaving || !box.classList.contains('show'); nextBtn.title = ep ? ep.label : ''; }
+    const shown2 = !upBox.hidden ? upBox : !skip.hidden || (nextBtn && !nextBtn.hidden) ? ask : null; box.classList.toggle('asking', !!shown2); if (shown2) box.style.setProperty('--ask', shown2.offsetHeight + 'px');
     const say = sub ? lines.filter(c => t - lag >= c.a && t - lag < c.b).map(c => c.s).join('\n') : engine.say?.(t) || ''; if (text.textContent !== say) text.textContent = say;
     badge();
     if (sleepAt && Date.now() > sleepAt) { sleep = sleepAt = 0; engine.pause(); toast('Temporizador: vídeo en pausa.'); }
@@ -254,6 +266,7 @@ export function play(media) {
     return [
       marks.length ? row('chapters', 'Capítulos ›', chapter(now())?.name || marks.length + ' capítulos', false, () => { sublist = 'chapters'; panel(); }) : null,
       media.streams?.length && media.convert ? row('version', 'Versión', version ? media.streams.find(x => x.id === version)?.name || version : 'Original', false, convert) : null,
+      tv && ep && !leaving ? row('next', 'Siguiente episodio', ep.label, false, () => { shut(); nextNow(); }) : null,
       tv && !screen ? row('vol', 'Volumen', `${quiet ? 'Sin sonido' : vol + ' %'}  ·  ◀ ▶ ajustar  ·  OK ${quiet ? 'poner' : 'quitar'}`, false, () => { hush(); panel(); }) : null,
       row('speed', 'Velocidad', String(speed).replace('.', ',') + 'x', false, () => { speed = cycle(SPEEDS, speed); engine.speed(speed); panel(); }),
       row('sleep', 'Temporizador', sleep ? 'Se pausa a las ' + hour(sleepAt) : 'Desactivado', false, () => { sleep = cycle(SLEEP, sleep); sleepAt = sleep ? Date.now() + sleep * 60000 : 0; panel(); }),
