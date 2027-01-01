@@ -22,7 +22,7 @@ export function mix(sources) {
 }
 export async function online(vid, dur) {
   const m = /^(tt\d+):(\d+):(\d+)$/.exec(vid || ''), none = { list: [], outro: null }; if (!m) return [];
-  const q = `imdb_id=${m[1]}&season=${m[2]}&episode=${m[3]}`, get = (url, fn) => json(url, { timeout: 12000 }).then(({ status, data }) => status === 200 ? fn(data) : none, () => none);
+  const q = `imdb_id=${m[1]}&season=${m[2]}&episode=${m[3]}`, get = (url, fn) => json(url, { timeout: 12000 }).then(({ status, data }) => status === 200 ? fn(data) : none).catch(() => none);
   return Promise.all([get(`https://api.theintrodb.org/v4/media?${q}&duration_ms=${Math.round(dur * 1000)}&details=true`, d => parseTidb(d, dur)),
     get('https://api.introdb.app/segments?' + q, d => ({ list: parse(d).filter(s => s.end < dur), outro: d?.outro?.start_sec < dur ? d.outro.start_sec : null }))]);
 }
