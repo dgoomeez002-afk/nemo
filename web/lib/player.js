@@ -10,7 +10,7 @@ import { deskEngine } from './desk.js';
 import { diagnose } from './web-media.js';
 import * as store from './store.js';
 
-const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
+export const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
 const two = n => String(n).padStart(2, '0');
 const clock = s => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60) % 60; return s >= 3600 ? `${Math.floor(s / 3600)}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`; };
 const hour = t => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -419,5 +419,7 @@ export async function openOut(url, title) {
   const u = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${String(title).replace(/[\r\n]/g, ' ')}\n${url}\n`], { type: 'audio/x-mpegurl' }));
   h('a', { href: u, download: 'nemo.m3u' }).click(); setTimeout(() => URL.revokeObjectURL(u), 1e4);
 }
+// Para verlo sin conexión en el iPhone: VLC lo descarga y lo guarda él. Una web no puede guardar los archivos de AllDebrid.
+export const saveInVlc = (url, name) => location.assign('vlc-x-callback://x-callback-url/download?url=' + encodeURIComponent(url) + '&filename=' + encodeURIComponent(String(name).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 180)));
 export const closePlayer = () => { const o = document.querySelector('.player'); o?.close(); return !!o; };
 export const backPlayer = () => { const o = document.querySelector('.player'); o?.back(); return !!o; };

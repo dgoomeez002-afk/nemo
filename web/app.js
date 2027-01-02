@@ -6,7 +6,7 @@ import * as tmdb from './lib/tmdb.js';
 import * as ad from './lib/alldebrid.js';
 import { fileUrl } from './lib/web-media.js';
 import * as ext from './lib/addons.js';
-import { play, closePlayer, backPlayer, openOut } from './lib/player.js';
+import { play, closePlayer, backPlayer, openOut, iOS, saveInVlc } from './lib/player.js';
 import * as nav from './lib/nav.js';
 import { quality } from './lib/quality.js';
 import { visible, remember, opens } from './lib/available.js';
@@ -1041,6 +1041,14 @@ async function playFile(f) {
     start({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
   } catch (e) { toast(e.message); } finally { opening = false; }
 }
+// Descargar un archivo tuyo en VLC. El enlace se pide antes y se abre al tocar: Safari no deja abrir otra app sin un toque.
+async function saveFile(f, from) {
+  if (opening) return; opening = true; from.setAttribute('aria-busy', 'true'); toast('Preparando la descarga…');
+  try {
+    const u = await ad.unlock(f.link); if (!from.isConnected) return;
+    openMenu(from, 'Descargar en VLC', `${f.name}${f.size ? ' · ' + size(f.size) : ''}. Se abrirá VLC y lo guardará en este aparato. Después lo ves desde VLC, también sin conexión.`, [['Descargar', () => saveInVlc(u.url, f.name)], ['No tengo VLC', () => window.open('https://apps.apple.com/app/id650377962', '_blank', 'noopener')], ['Cancelar', null]]);
+  } catch (e) { toast(e.message); } finally { opening = false; from.removeAttribute('aria-busy'); }
+}
 async function debrid(mine) {
   if (!store.secret('alldebrid')) return view.replaceChildren(h('h1', {}, 'AllDebrid'), note('Conecta tu cuenta', 'Verás aquí los enlaces guardados y los archivos que ya tienes listos.', link('#/ajustes', 'Conectar', 'main')));
   view.replaceChildren(h('h1', {}, 'AllDebrid'), busy('Leyendo tu cuenta…'));
@@ -1049,9 +1057,12 @@ async function debrid(mine) {
   const out = h('div', { class: 'stack' });
   const draw = q => out.replaceChildren(...groups.map(g => {
     const fs = g.files.filter(f => (g.name + ' ' + f.name).toLowerCase().includes(q.toLowerCase()));
-    return fs.length ? h('section', { class: 'opts' }, h('h2', {}, g.name), fs.map(f => h('button', { class: 'opt', onclick: () => playFile(f) }, h('strong', {}, f.name), h('small', {}, size(f.size)), bar(store.progress('ad:' + f.link))))) : null;
+    return fs.length ? h('section', { class: 'opts' }, h('h2', {}, g.name), fs.map(f => {
+      const b = h('button', { class: 'opt', onclick: () => playFile(f) }, h('strong', {}, f.name), h('small', {}, size(f.size)), bar(store.progress('ad:' + f.link))); if (!iOS || native || store.kid()) return b;
+      return h('div', { class: 'optrow' }, b, h('button', { class: 'optsave', 'aria-label': 'Descargar en VLC: ' + f.name, onclick: e => saveFile(f, e.currentTarget) }, icon('save'), h('span', {}, 'Descargar')));
+    })) : null;
   }).filter(Boolean));
-  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), out);
+  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : '', out);
   draw('');
 }
 
