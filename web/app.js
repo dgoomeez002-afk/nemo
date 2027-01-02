@@ -1035,11 +1035,55 @@ if (!tv) {
 }
 let opening = false;
 async function playFile(f) {
+  const saved = canSave() && downOf(f.link); if (saved?.state === 'lista') return playDown(saved);
   if (opening) return; opening = true; toast('Preparando el vídeo…');
   try {
     const u = await ad.unlock(f.link);
     start({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
   } catch (e) { toast(e.message); } finally { opening = false; }
+}
+// ---------- descargas en el programa de PC ----------
+// El programa guarda los archivos de tu AllDebrid en una carpeta y avisa de cómo van. downs: la última lista que ha mandado.
+let downs = [], downSeen = null; const canSave = () => !!native?.down && !store.kid(), downOf = link => downs.find(x => x.link === link);
+const pctOfDown = x => x.size ? Math.floor(x.done / x.size * 100) : 0;
+function downSay(x) {
+  const part = `${size(x.done) || '0 MB'} de ${size(x.size) || '…'}`, left = x.speed > 0 && x.size ? (x.size - x.done) / x.speed : 0;
+  return { lista: 'Lista para ver sin conexión · ' + size(x.size), espera: 'En cola', parada: 'Parada · ' + part, falta: 'El archivo ya no está en la carpeta', error: x.error }[x.state] || `${pctOfDown(x)} % · ${part}` + (x.speed ? ` · ${size(x.speed)}/s` : '') + (left ? ` · ${left < 90 ? 'un minuto' : left < 5400 ? Math.round(left / 60) + ' min' : (left / 3600).toFixed(1).replace('.', ',') + ' h'}` : '');
+}
+async function download(f) {
+  try { const u = await ad.unlock(f.link), r = await native.down('add', { link: f.link, url: u.url, name: f.name, size: f.size }); if (r.error) throw new Error(r.error); } catch (e) { toast(e.message); throw e; }
+}
+function playDown(x) { const title = x.name.replace(/\.[^.]+$/, ''); start({ url: 'nemo://app/__down/' + x.id, file: true, local: true, title, quality: quality({ name: x.name }).res, key: 'ad:' + x.link, info: { title: x.name, adLink: x.link } }); }
+function dropDown(x, from) { openMenu(from, x.state === 'lista' ? 'Borrar la descarga' : 'Quitar la descarga', x.name + (x.state === 'lista' ? '. El archivo va a la papelera. En AllDebrid sigue estando.' : '. Se borra lo que llevaba descargado.'), [[x.state === 'lista' ? 'Borrar' : 'Quitar', () => native.down('drop', x.id)], ['Cancelar', null]]); }
+// El botón de cada archivo en la página de AllDebrid.
+function downBtn(f) {
+  const b = h('button', { class: 'optsave', onclick: async () => { const x = downOf(f.link); if (x && x.state !== 'falta' && x.state !== 'error' && x.state !== 'parada') return go('#/descargas'); if (b.getAttribute('aria-busy')) return; b.setAttribute('aria-busy', 'true'); await download(f).then(() => toast('Descargando. Lo ves en Descargas.'), () => {}); b.removeAttribute('aria-busy'); b.paint(); } });
+  b.paint = () => { const x = downOf(f.link), t = !x || x.state === 'falta' ? 'Descargar' : x.state === 'lista' ? 'Descargado' : x.state === 'baja' ? pctOfDown(x) + ' %' : x.state === 'espera' ? 'En cola' : x.state === 'error' ? 'Reintentar' : 'Seguir'; if (b.say === t) return; b.say = t; b.setAttribute('aria-label', t + ': ' + f.name); b.replaceChildren(icon(t === 'Descargado' ? 'check' : 'save'), h('span', {}, t)); };
+  b.paint(); return b;
+}
+async function downPage(mine) {
+  if (!canSave()) return go('#/'); downs = await native.down('list'); let where = await native.down('folder'); if (mine !== turn) return;
+  const rows = new Map(), box = h('div', { class: 'opts downs' }), path = h('strong', {}, where), empty = note('No hay descargas', store.secret('alldebrid') ? 'Abre tus archivos de AllDebrid y pulsa «Descargar». Después se ven aquí, también sin conexión.' : 'Conecta tu cuenta de AllDebrid para descargar tus archivos y verlos sin conexión.', link(store.secret('alldebrid') ? '#/alldebrid' : '#/ajustes', store.secret('alldebrid') ? 'Ver mis archivos' : 'Conectar', 'main'));
+  const row = x => {
+    const text = h('small', {}), line = h('i', {}), acts = h('div', { class: 'actions' }), el = h('div', { class: 'down' }, h('div', { class: 'downtop' }, h('strong', {}, x.name), text), h('span', { class: 'downbar' }, line), acts); let was = '';
+    el.paint = x => {
+      text.textContent = downSay(x); line.style.width = (x.state === 'lista' ? 100 : pctOfDown(x)) + '%'; el.dataset.state = x.state; if (was === x.state) return; was = x.state; const had = acts.contains(document.activeElement);
+      const b = (name, fn, main) => h('button', { class: main ? 'main' : null, onclick: e => fn(e.currentTarget) }, name), again2 = name => b(name, async me => { me.setAttribute('aria-busy', 'true'); await download(x).catch(() => {}); me.removeAttribute('aria-busy'); }, true);
+      acts.replaceChildren(...[x.state === 'lista' ? b('Ver', () => playDown(x), true) : x.state === 'baja' || x.state === 'espera' ? b('Parar', () => native.down('stop', x.id)) : again2({ parada: 'Seguir', error: 'Reintentar', falta: 'Descargar otra vez' }[x.state]), x.state === 'lista' ? b('Abrir carpeta', () => native.down('show', x.id)) : null, b(x.state === 'lista' ? 'Borrar' : 'Quitar', me => dropDown(x, me))].filter(Boolean)); if (had) acts.firstChild.focus({ preventScroll: true });
+    };
+    return el;
+  };
+  const draw = () => { for (const x of downs) { if (!rows.has(x.id)) rows.set(x.id, row(x)); rows.get(x.id).paint(x); } for (const [id, el] of rows) if (!downs.some(x => x.id === id)) { el.remove(); rows.delete(id); } const l = downs.map(x => rows.get(x.id)); if (l.some((el, i) => box.children[i] !== el)) box.replaceChildren(...l); box.hidden = !l.length; empty.hidden = !!l.length; };
+  view.replaceChildren(h('h1', {}, 'Descargas'), h('div', { class: 'line downwhere' }, h('p', {}, 'Se guardan en ', path), h('button', { onclick: () => native.down('show') }, 'Abrir carpeta'), h('button', { onclick: async () => { where = await native.down('pick'); path.textContent = where; } }, 'Cambiar carpeta')), empty, box);
+  draw(); downSeen = () => mine === turn ? draw() : (downSeen = null);
+}
+if (native?.down) {
+  addEventListener('message', e => { if (e.source !== window || !Array.isArray(e.data?.nemoDown)) return; const ended = downs.filter(x => x.state === 'baja'); downs = e.data.nemoDown; for (const x of ended) if (downOf(x.link)?.state === 'lista') toast('Descargado: ' + x.name); downSeen?.(); for (const b of document.querySelectorAll('.optsave')) b.paint?.(); const r = document.querySelector('.downlink'); if (r) r.classList.toggle('busy', downs.some(x => x.state === 'baja')); });
+}
+// Al abrir: lo que se quedó a medias sigue solo, y sin conexión se va directo a lo descargado.
+async function startDown() {
+  if (!canSave()) return; downs = await native.down('list'); if (here) drawSide(); if (!navigator.onLine) { if (here?.page === '' && downs.some(x => x.state === 'lista')) go('#/descargas'); return; }
+  if (store.secret('alldebrid')) for (const x of downs.filter(x => x.auto)) await download(x).catch(() => {});
 }
 // Descargar un archivo tuyo en VLC. El enlace se pide antes y se abre al tocar: Safari no deja abrir otra app sin un toque.
 async function saveFile(f, from) {
@@ -1058,11 +1102,11 @@ async function debrid(mine) {
   const draw = q => out.replaceChildren(...groups.map(g => {
     const fs = g.files.filter(f => (g.name + ' ' + f.name).toLowerCase().includes(q.toLowerCase()));
     return fs.length ? h('section', { class: 'opts' }, h('h2', {}, g.name), fs.map(f => {
-      const b = h('button', { class: 'opt', onclick: () => playFile(f) }, h('strong', {}, f.name), h('small', {}, size(f.size)), bar(store.progress('ad:' + f.link))); if (!iOS || native || store.kid()) return b;
+      const b = h('button', { class: 'opt', onclick: () => playFile(f) }, h('strong', {}, f.name), h('small', {}, size(f.size)), bar(store.progress('ad:' + f.link))); if (canSave()) return h('div', { class: 'optrow' }, b, downBtn(f)); if (!iOS || native || store.kid()) return b;
       return h('div', { class: 'optrow' }, b, h('button', { class: 'optsave', 'aria-label': 'Descargar en VLC: ' + f.name, onclick: e => saveFile(f, e.currentTarget) }, icon('save'), h('span', {}, 'Descargar')));
     })) : null;
   }).filter(Boolean));
-  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : '', out);
+  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : canSave() ? h('div', {}, h('a', { class: 'btn', href: '#/descargas' }, icon('save'), 'Descargas')) : '', out);
   draw('');
 }
 
@@ -1306,7 +1350,7 @@ function settings(mine, part) {
   const adForm = () => {
     if (store.secret('alldebrid')) {
       const who = h('p', {}, 'Comprobando la cuenta…');
-      adBox.replaceChildren(who, h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#/alldebrid' }, 'Ver mis archivos'), h('button', { onclick: async () => { await store.setSecret('alldebrid', ''); again(); } }, 'Desconectar')));
+      adBox.replaceChildren(who, h('div', { class: 'actions' }, h('a', { class: 'btn', href: '#/alldebrid' }, 'Ver mis archivos'), canSave() ? h('a', { class: 'btn', href: '#/descargas' }, 'Descargas') : null, h('button', { onclick: async () => { await store.setSecret('alldebrid', ''); again(); } }, 'Desconectar')));
       ad.user().then(u => { who.textContent = `Conectado como ${u.username}. ${u.isPremium ? 'Premium hasta el ' + new Date(u.premiumUntil * 1000).toLocaleDateString('es-ES') + '.' : 'La cuenta no es premium.'}`; }, e => { who.textContent = e.message; });
     } else adBox.replaceChildren(h('p', {}, 'Recibirás un código para confirmar en la web de AllDebrid. Aquí no se escribe ninguna contraseña.'), h('button', { class: 'main', onclick: pin }, 'Conectar AllDebrid'));
   };
@@ -1581,6 +1625,7 @@ function drawSide() {
   const p = store.profile(), many = store.profiles().length > 1;
   document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
     canOpen() ? h('a', { class: 'round wide roomy', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
+    canSave() && (store.secret('alldebrid') || downs.length) ? h('a', { class: 'round wide roomy downlink' + (downs.some(x => x.state === 'baja') ? ' busy' : ''), href: '#/descargas', 'aria-label': 'Descargas', title: 'Descargas', 'aria-current': here?.page === 'descargas' ? 'page' : null }, icon('save')) : '',
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
 function drawTabs() {
@@ -1601,7 +1646,7 @@ function route() {
   if (!['', 't', 'series', 'peliculas'].includes(p)) paper('');
   scrollTo(0, 0);
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
-  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, sagas: sagasPage, saga: sagaPage, fila: rowPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give, enlazar: linkPage }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
+  const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, sagas: sagasPage, saga: sagaPage, fila: rowPage, descargas: downPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give, enlazar: linkPage }[store.kid() && ['alldebrid', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
   Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 // Al girar una tablet o cambiar el ancho de la ventana se pasa de un diseño a otro: la página se vuelve a dibujar. Con algo abierto o escribiendo, espera.
@@ -1663,6 +1708,6 @@ store.openVault().then(() => {
     if (here.page === '') { const was = document.activeElement, el = reshelf(was); if (el && el !== was && !was.isConnected) el.focus({ preventScroll: true }); }
     else if (here.page === 't' && document.activeElement === document.body && ids.some(id => decodeURIComponent(location.hash).includes(id))) { const y = scrollY; kept.clear(); route(); setTimeout(() => scrollTo(0, y), 400); }
   });
-  sync2.soon(); update.start(); finishPin(); pad.start(() => globalThis.__back()); appIcon();
+  sync2.soon(); update.start(); finishPin(); startDown().catch(() => {}); pad.start(() => globalThis.__back()); appIcon();
 });
 if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
