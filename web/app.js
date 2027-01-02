@@ -13,7 +13,7 @@ import { visible, remember, opens } from './lib/available.js';
 import { palette, hsl, hex } from './lib/color.js';
 import * as update from './lib/update.js';
 import { fit } from './lib/probe.js';
-import { look, paper, trailer, tall, side as sideBar, LOOKS, WIDTHS, RADII, FONDOS } from './lib/look.js';
+import { look, paper, trailer, tall, labels, side as sideBar, LOOKS, WIDTHS, RADII, FONDOS } from './lib/look.js';
 import * as trakt from './lib/trakt.js';
 import * as sync2 from './lib/sync.js';
 import * as enlace from './lib/enlace.js';
@@ -22,6 +22,7 @@ import { PHONE_MOVIL, TEXTO_BOTON, ENLACE_AYUDA, TEXTO_AYUDA } from './boton.js'
 import { FACES, face, photo, shrink, lock, opens as pinOpens } from './lib/profiles.js';
 
 const view = document.getElementById('view'), enc = encodeURIComponent, tv = onTv, hand = !!native?.load && !onTv; // hand: la app en un móvil Android
+if (hand) document.documentElement.classList.add('hand');
 const go = hash => { location.hash = hash; }, iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const titleHash = (t, vid) => `#/t/${enc(t.type)}/${enc(t.id)}${vid ? '/' + enc(vid) : ''}`;
 const shuffleBtn = () => h('button', { class: 'chipbtn', onclick: () => { kept.clear(); route(); } }, icon('restart'), 'Cambiar títulos'), offBtn = () => h('button', { class: 'chipbtn', onclick: e => offBox(e.currentTarget) }, icon('sliders'), 'Lo que no me interesa');
@@ -48,7 +49,7 @@ const logoNear = new IntersectionObserver(es => es.forEach(e => { if (!e.isInter
 const nameOf = t => h('span', { class: 'name' }, t.title, t.year ? h('small', {}, t.year) : null);
 function card(t, force) {
   const up = (force === true || tall()) && t.poster;
-  const a = h('a', { class: up ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, cover(t, up), up ? null : h('b', {}, t.title)), up ? nameOf(t) : null);
+  const a = h('a', { class: up ? 'card tall' : 'card', 'aria-label': t.title, href: titleHash(t), 'data-spot': true }, h('span', { class: 'art' }, up ? h('span', { class: 'ghost' }, t.title) : null, cover(t, up), up ? null : h('b', {}, t.title)), up ? nameOf(t) : null);
   a.item = t; if (!up && store.pref('card.logo', false) && store.secret('tmdb')) logoNear.observe(a); return withMenu(a);
 }
 // ---------- menú de una carátula: mantener OK o el dedo, clic derecho o el botón ⋯ ----------
@@ -198,7 +199,7 @@ async function offerSaga(t, where) {
 function savedSaga(x) {
   const { seen, all, next } = store.sagaState(x), count = `${seen} de ${all} vistas`, say = next ? (seen ? 'Sigue con ' : 'Empieza por ') + next.title : seen === all ? 'Entera' : 'Falta por estrenar'; if (!tall()) { const a = sagaLink(x); a.querySelector('b').append(h('small', {}, count + ' · ' + say)); return a; }
   // Con las carátulas en vertical, la saga también.
-  const art = h('span', { class: 'art' }, h('span', { class: 'many' }, `${seen} de ${all}`)), put = src => { const p = image(src); if (p) art.prepend(p); }; if (x.poster) put(x.poster); else tmdb.saga(x.id).then(s => { if (s.poster) { x.poster = s.poster; store.keepSaga(x); put(s.poster); } }, () => {});
+  const art = h('span', { class: 'art' }, h('span', { class: 'many' }, `Saga · ${seen} de ${all}`)), put = src => { const p = image(src); if (p) art.prepend(p); }; if (x.poster) put(x.poster); else tmdb.saga(x.id).then(s => { if (s.poster) { x.poster = s.poster; store.keepSaga(x); put(s.poster); } }, () => {});
   const a = h('a', { class: 'card tall sagatall', 'data-spot': true, href: '#/saga/' + x.id, 'aria-label': 'Saga ' + x.name + '. ' + count }, art, h('span', { class: 'name keep' }, x.name, h('small', {}, say))); a.item = { title: x.name, overview: count + '. ' + say + '.', adLink: true, background: x.background }; return a;
 }
 const savedSagas = where => store.sagas().filter(x => x[where] && (where === 'fav' || store.sagaState(x).seen < x.films.length)).map(savedSaga); // de Ver más tarde sale al terminarla
@@ -351,7 +352,7 @@ function resumeCard(x) {
   const left = Math.max(1, Math.round((x.dur - x.pos) / 60)), ep = /^T\d+ E\d+/.exec(x.sub || '')?.[0];
   const up = tall() && webUrl(x.poster), b = h('button', { class: up ? 'card tall' : 'card', 'aria-label': x.title, 'data-spot': true }, h('span', { class: 'art' }, up ? cover(x, true) : image(x.thumb || x.background || x.poster), up ? null : h('b', {}, x.title), bar(x)), up ? h('span', { class: 'name' }, x.title) : null);
   b.item = x;
-  const s = h('div', { class: 'resume' }, b, h('small', { class: 'under' }, [ep, `Quedan ${left} min`].filter(Boolean).join(' · ')));
+  const s = h('div', { class: 'resume' + (up ? ' up' : '') }, b, h('small', { class: 'under' }, ep ? ep + ' · ' : '', h('span', { class: 'lq' }, 'Quedan '), left + ' min'));
   function drop(said) {
     const row = s.closest('.shelf'), near = (s.nextElementSibling || s.previousElementSibling)?.querySelector('.card'), other = near || row?.nextElementSibling?.querySelector('.card') || view.querySelector('.hero a') || document.querySelector('#nav [aria-current]');
     store.hideProgress(x.key); sync2.gone(x); s.remove(); if (!near) row?.remove(); else if (row.last === b) row.last = near;
@@ -606,7 +607,9 @@ function heroLoad(type) {
 const ranked = (t, up, i) => { const c = card(t, up); c.classList.add('ranked'); c.querySelector('.art').append(h('span', { class: 'num', 'aria-hidden': 'true' }, i + 1)); return c; };
 function browse(mine, type) {
   const on = !!store.secret('tmdb'), kid = store.kid(), all = [...(on ? tmdb.rows(type, store.lastSeen()) : []), ...(kid ? [] : ext.rows(type))], kind = store.pref('home.kind', false);
-  const addonRow = ([n, f, , k]) => lazyShelf(kind && k ? n + ' · ' + k : n, f, mine), heroOn = on && (type || heroFrom() !== 'off');
+  // «PeLis - Películas populares · PeLis · Películas» se queda en «Películas populares · PeLis».
+  const brief = (n, k) => { const i = n.lastIndexOf(' · '), from = i > 0 ? n.slice(i + 3) : '', head = i > 0 ? n.slice(0, i) : n, name = from && head.toLowerCase().startsWith(from.toLowerCase()) ? head.slice(from.length).replace(/^[\s\-–:|·]+/, '') || head : head; return name + (kind && k && !/pel[ií]cula|serie|movie|show/i.test(name) ? ' · ' + k : '') + (from && name !== from ? ' · ' + from : ''); };
+  const addonRow = ([n, f, , k]) => lazyShelf(brief(n, k), f, mine), heroOn = on && (type || heroFrom() !== 'off');
   const extra = [h('a', { class: 'narrow', href: '#/series' }, 'Series'), h('a', { class: 'narrow', href: '#/peliculas' }, 'Películas')], base = on && !type ? tmdb.rows('', store.lastSeen()) : [];
   const make = {
     cats: () => on && cats('movie', homeCats(), tv ? [] : extra), watching: () => { const l = store.watching(); return l.length && resumeShelf(l); }, fresh: () => on && freshShelf(mine), worlds: () => on && worldShelf(mine),
@@ -1382,7 +1385,7 @@ function settings(mine, part) {
     const show = () => prev.replaceChildren(...[0, 1].map(() => h('span', { class: tall() ? 'card tall' : 'card' }, h('span', { class: 'art' }, tall() ? null : h('b', {}, t.title), h('span', { class: 'flags' }, icon('hearted')))))); show();
     const url = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://…/{type}/{id}.jpg', value: store.pref('card.url', ''), 'aria-label': 'Dirección de los pósters', autocomplete: 'off', spellcheck: 'false' });
     drawer(b, 'Pósters', '', [prev, h('div', { class: 'dsub' }, h('h3', {}, 'Ancho'), mini('card.w', 1, WIDTHS)), h('div', { class: 'dsub' }, h('h3', {}, 'Esquinas'), mini('card.r', 16, RADII)), h('div', { class: 'dsub' }, h('h3', {}, 'Forma'), mini('card.shape', 'tema', [['tema', 'La del tema'], ['horizontal', 'Horizontal'], ['vertical', 'Vertical']])),
-      lines(sw('card.labels', 'Título de cada carátula', 'Encima en las horizontales y debajo en las verticales. Los universos siempre lo llevan', true, { after: show }), sw('card.logo', 'Logotipo en las horizontales', 'En vez del título escrito', false), sw('card.fav', 'Marcar las favoritas', 'Un corazón en la carátula', true, { after: show }), sw('card.depth', 'Efecto de profundidad', 'Borde iluminado y un brillo suave', false, { after: show })),
+      lines(sw('card.labels', 'Título de cada carátula', 'Encima en las horizontales y debajo en las verticales. Los universos siempre lo llevan', labels(), { after: show }), sw('card.logo', 'Logotipo en las horizontales', 'En vez del título escrito', false), sw('card.fav', 'Marcar las favoritas', 'Un corazón en la carátula', true, { after: show }), sw('card.depth', 'Efecto de profundidad', 'Borde iluminado y un brillo suave', false, { after: show })),
       kid ? null : h('div', { class: 'dsub' }, h('h3', {}, 'Pósters de otro servicio'), h('p', {}, 'Para las verticales. {id} es el número de TMDB; también valen {id_type} y {type}. Si falla, sale el de siempre.'), h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = url.value.trim(); if (v && (!webUrl(v) || !v.includes('{id}'))) return toast('Tiene que ser una dirección https con {id}.'); store.setPref('card.url', v); fresh2(); toast(v ? 'Guardado.' : 'Quitado.'); } }, url, h('button', { class: 'main' }, 'Guardar')))],
       h('button', { onclick: () => { for (const k of ['card.w', 'card.r', 'card.shape', 'card.labels', 'card.logo', 'card.fav', 'card.depth']) store.setPref(k, undefined); fresh2(); b.paint(); closeMenu(); } }, 'Como al principio'));
   });

@@ -6,13 +6,16 @@ export const LOOKS = [['nemo', 'Nemo'], ['oled', 'OLED'], ['cristal', 'Cristal']
 export const WIDTHS = [[.7, 'Compacto'], [.8, 'Denso'], [.9, 'Estándar'], [1, 'Equilibrado'], [1.15, 'Cómodo'], [1.32, 'Grande']];
 export const RADII = [[0, 'Recto'], [6, 'Sutil'], [10, 'Clásico'], [16, 'Redondeado'], [26, 'Cápsula']];
 export const FONDOS = [['normal', 'Normal', 'La imagen, sin nada más.'], ['cine', 'Cinematográfico', 'La imagen, difuminada detrás de toda la página.'], ['color', 'Color dominante', 'La página toma el color principal de la imagen.']];
-export const tall = () => { const v = pref('card.shape', 'tema'); return v === 'vertical' || (v === 'tema' && pref('look', 'nemo') === 'clasico'); };
+// En un móvil, lo normal es carátulas verticales y sin texto debajo: el cartel ya lleva el título. Se puede cambiar en Ajustes.
+export const phone = () => !document.documentElement.classList.contains('tv') && (innerWidth < 600 || (innerHeight < 600 && matchMedia('(pointer:coarse)').matches));
+export const tall = () => { const v = pref('card.shape', 'tema'); return v === 'vertical' || (v === 'tema' && (phone() || pref('look', 'nemo') === 'clasico')); };
+export const labels = () => pref('card.labels', !(phone() && tall()));
 export const side = () => pref('bar.pos', 'arriba') === 'lado';
 
 export function look() {
   const d = document.documentElement, s = d.style;
   d.dataset.look = pref('look', 'nemo'); d.dataset.bar = side() ? 'lado' : 'arriba'; d.dataset.barstyle = pref('bar.style', 'abierta');
-  d.dataset.depth = pref('card.depth', false) ? 'si' : 'no'; d.dataset.labels = pref('card.labels', true) ? 'si' : 'no'; d.dataset.fav = pref('card.fav', true) ? 'si' : 'no';
+  d.dataset.depth = pref('card.depth', false) ? 'si' : 'no'; d.dataset.labels = labels() ? 'si' : 'no'; d.dataset.fav = pref('card.fav', true) ? 'si' : 'no';
   d.dataset.hero = pref('hero.size', '');
   s.setProperty('--cw', pref('card.w', 1)); s.setProperty('--cr', pref('card.r', 16) + 'px'); s.setProperty('--sub', pref('sub.size', 1)); d.dataset.sub = pref('sub.back', false) ? 'fondo' : '';
 }
