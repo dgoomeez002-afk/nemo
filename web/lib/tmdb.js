@@ -2,7 +2,13 @@ import { json } from './http.js';
 import { secret, kid, pref } from './store.js';
 const img = (p, s) => p ? 'https://image.tmdb.org/t/p/' + s + p : null;
 
-export async function api(path, params = {}, key = secret('tmdb')) {
+// Lo que ya se ha pedido hace poco no se vuelve a pedir: así volver a una pantalla o a una temporada es inmediato.
+const asked = new Map(), FRESH = 600000;
+export function api(path, params, key) {
+  if (key) return ask(path, params, key); const k = secret('tmdb').slice(-6) + path + JSON.stringify(params || ''), old = asked.get(k); if (old && Date.now() - old.at < FRESH) return old.got;
+  const got = ask(path, params); asked.delete(k); asked.set(k, { at: Date.now(), got }); got.catch(() => { if (asked.get(k)?.got === got) asked.delete(k); }); if (asked.size > 150) asked.delete(asked.keys().next().value); return got;
+}
+async function ask(path, params = {}, key = secret('tmdb')) {
   const q = new URLSearchParams({ language: 'es-ES', ...params }), headers = { Accept: 'application/json' };
   if (key.length > 60) headers.Authorization = 'Bearer ' + key; else q.set('api_key', key);
   const { status, data } = await json(`https://api.themoviedb.org/3${path}?${q}`, { headers });
@@ -222,7 +228,7 @@ export async function fresh(shows, opened) {
   return out.filter(Boolean).sort((a, b) => b.date.localeCompare(a.date));
 }
 const cache = new Map();
-export const forget = () => cache.clear(); // al cambiar de perfil
+export const forget = () => { cache.clear(); asked.clear(); }; // al cambiar de perfil
 export function meta(type, id) {
   const k = type + id;
   if (!cache.has(k)) {

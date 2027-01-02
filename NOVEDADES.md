@@ -1,4 +1,3 @@
 Novedades
-- «Descargas» ya está en el menú. En el móvil incluye también tus archivos de AllDebrid, y Ajustes pasa arriba, junto al perfil.
-- Descarga desde la ficha de una película, serie o episodio, si lo tienes en tu AllDebrid.
-- Botón para borrar todas las descargas de una vez.
+- Las pestañas cambian al instante: al volver a una está como la dejaste.
+- La ficha de un título se abre al momento, con su carátula y su sinopsis, mientras llega lo demás.
