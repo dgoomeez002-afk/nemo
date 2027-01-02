@@ -11,8 +11,12 @@ const live = new Map(), all = new Set();
 const isWeb = u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
 const num = v => Number.isFinite(+v) ? +v : 0;
 
+// Un vídeo descargado llega con una dirección de Nemo y se abre por su archivo. local la cambia por la ruta; solo conoce lo descargado.
+let local = () => null; export const setLocal = f => { local = f; };
+const real = url => { const f = local(url); if (f) return 'file:' + f; if (!isWeb(url)) throw new Error('Dirección no válida'); return url; };
 // Opciones de red comunes. La dirección y las cabeceras van como argumentos sueltos: nunca pasan por una consola.
 function net(url, headers, long) {
+  if (url.startsWith('file:')) return ['-protocol_whitelist', 'file,crypto'];
   const h = Object.entries(JSON.parse(headers || '{}')).filter(([k, v]) => /^[\w-]+$/.test(k) && !/[\r\n]/.test(v)).map(([k, v]) => `${k}: ${v}\r\n`).join('');
   return ['-protocol_whitelist', 'http,https,tcp,tls,crypto,hls', '-user_agent', 'Nemo/1.0', ...(h ? ['-headers', h] : []), '-rw_timeout', '20000000', ...(long ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '8'] : [])];
 }
@@ -25,7 +29,7 @@ function run(name, args, ms) {
   });
 }
 export async function probe(url, headers) {
-  if (!isWeb(url)) throw new Error('Dirección no válida');
+  url = real(url);
   const d = JSON.parse(await run('ffprobe', ['-v', 'error', ...net(url, headers), '-of', 'json', '-show_format', '-show_streams', url], 30000));
   return { dur: num(d.format?.duration), start: num(d.format?.start_time), format: d.format?.format_name || '', streams: (d.streams || []).filter(s => !s.disposition?.attached_pic).map(s => ({ i: s.index, type: s.codec_type, codec: s.codec_name || '', profile: String(s.profile || ''), level: num(s.level), w: num(s.width), h: num(s.height),
     transfer: s.color_transfer || '', dv: (s.side_data_list || []).some(x => /DOVI/i.test(x.side_data_type || '')), ch: num(s.channels), lang: s.tags?.language || '', title: s.tags?.title || '', def: !!s.disposition?.default, forced: !!s.disposition?.forced })) };
@@ -37,7 +41,7 @@ async function keyframe(url, headers, t, zero) {
 }
 const FLAT = "zscale=t=linear:npl=100,tonemap=hable:desat=0,zscale=p=bt709:t=bt709:m=bt709:r=tv,"; // de HDR a imagen normal
 export async function open({ url, headers, t = 0, zero = 0, video, codec, audio, ch, text, hdr, mode }, onCues) {
-  if (!isWeb(url) || ![video, audio ?? 0, text ?? 0].every(Number.isInteger)) throw new Error('Datos no válidos');
+  url = real(url); if (![video, audio ?? 0, text ?? 0].every(Number.isInteger)) throw new Error('Datos no válidos');
   const base = await keyframe(url, headers, t, zero), id = randomUUID(), copy = mode !== 'h264', enc = process.env.NEMO_H264 || (win ? 'h264_mf' : process.platform === 'darwin' ? 'h264_videotoolbox' : 'libx264');
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...net(url, headers, true), ...(copy ? [] : ['-hwaccel', 'auto']), ...(base ? ['-ss', String(base + .01), '-noaccurate_seek'] : []), '-i', url,
     '-map', '0:' + video, ...(audio == null ? [] : ['-map', '0:' + audio]), ...(copy ? ['-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])] : ['-c:v', enc, '-vf', "scale=-2:'min(1080,ih)'," + (hdr && process.platform !== 'darwin' ? FLAT : '') + 'format=' + (/_mf|_video/.test(enc) ? 'nv12' : 'yuv420p'), '-b:v', '9M', '-g', '48', ...(enc === 'libx264' ? ['-preset', 'veryfast'] : enc === 'h264_videotoolbox' ? ['-allow_sw', '1', '-realtime', '1'] : [])]),
@@ -61,7 +65,7 @@ export function response(id) {
 export function close(id) { const s = live.get(id); live.delete(id); s?.p.kill('SIGKILL'); }
 export function closeAll() { for (const p of all) p.kill('SIGKILL'); }
 export async function frame(url, t, headers) {
-  if (!isWeb(url)) throw new Error('Dirección no válida');
+  url = real(url);
   const b = await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...net(url, headers), '-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(num(t)), '-i', url, '-frames:v', '1', '-an', '-sn', '-vf', 'scale=384:-2', '-c:v', 'mjpeg', '-q:v', '5', '-f', 'image2pipe', 'pipe:1'], 15000);
   if (!b.length) throw new Error('Sin imagen'); return b.toString('base64');
 }

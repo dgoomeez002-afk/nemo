@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, Tray, ipcMain, nativeImage, net, protocol, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as media from './media.js';
+import { downloads, serve } from './down.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), WEB = path.join(HERE, 'web'), smoke = process.argv.includes('--smoke');
 const isWeb = u => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } };
@@ -40,6 +41,18 @@ ipcMain.handle('media-open', async (e, o) => { mine(e); try { return await media
 ipcMain.handle('media-close', (e, id) => { mine(e); media.close(id); });
 ipcMain.handle('media-frame', async (e, { url, second, headers }) => { mine(e); try { return { status: 200, text: await media.frame(url, second, headers) }; } catch { return { status: 0, text: '' }; } });
 app.on('will-quit', media.closeAll);
+// Descargas. La carpeta es Vídeos › Nemo mientras no se elija otra.
+const DOWN = /^nemo:\/\/app\/__down\/([0-9a-f-]{36})$/, folder = () => prefs.dir || path.join(app.getPath('videos'), 'Nemo');
+const down = downloads({ file: path.join(app.getPath('userData'), 'descargas.json'), dir: folder, fetch: (...a) => net.fetch(...a), trash: f => shell.trashItem(f), tell: l => { if (win && !win.isDestroyed()) { win.webContents.send('down', l); const on = l.filter(x => x.state === 'baja' && x.size); win.setProgressBar(on.length ? on.reduce((a, x) => a + x.done, 0) / on.reduce((a, x) => a + x.size, 0) : -1); } } });
+media.setLocal(url => down.path(DOWN.exec(url)?.[1])); app.on('will-quit', down.close);
+ipcMain.handle('down', async (e, what, v) => {
+  mine(e);
+  if (what === 'list') return down.list(); if (what === 'folder') return folder();
+  if (what === 'add') { try { return { id: await down.add(v) }; } catch (x) { return { error: /EACCES|EPERM|EROFS|ENOENT/.test(x.code || '') ? 'No se puede escribir en la carpeta de descargas. Elige otra.' : x.message }; } }
+  if (what === 'stop') return down.stop(v); if (what === 'drop') return down.drop(v);
+  if (what === 'show') { const f = down.path(v); return f ? shell.showItemInFolder(f) : void shell.openPath(folder()); }
+  if (what === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Carpeta para las descargas', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] }); if (!r.canceled && r.filePaths[0]) { prefs.dir = r.filePaths[0]; try { writeFileSync(PREFS, JSON.stringify(prefs)); } catch { /* sin permiso */ } } return folder(); }
+});
 // Bandeja, icono y OpenGL.
 let win = null, tray = null, leaving = false; app.on('before-quit', () => { leaving = true; });
 const picture = () => nativeImage.createFromPath(path.join(WEB, prefs.icon ? `icons/i-${prefs.icon}.png` : 'icons/512.png'));
@@ -109,6 +122,7 @@ app.whenReady().then(async () => {
   if (!smoke) setTimeout(() => takeOver().catch(() => {}), 1500);
   protocol.handle('nemo', req => {
     const stream = /^\/__media\/([0-9a-f-]{36})$/.exec(new URL(req.url).pathname); if (stream) return media.response(stream[1]);
+    const own = DOWN.exec(req.url); if (own) { const f = down.path(own[1]); return f ? serve(f, req.headers.get('range')) : new Response('', { status: 404 }); }
     const f = path.normalize(path.join(WEB, decodeURIComponent(new URL(req.url).pathname)));
     if (!f.startsWith(WEB + path.sep)) return new Response('', { status: 404 });
     return net.fetch(pathToFileURL(f).href);

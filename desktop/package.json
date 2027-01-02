@@ -24,6 +24,7 @@
     "files": [
       "main.js",
       "media.js",
+      "down.js",
       "preload.cjs",
       "web/**"
     ],

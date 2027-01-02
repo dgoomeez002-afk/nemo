@@ -239,7 +239,7 @@ export function play(media) {
     busy = false;
   }
   async function shoot(t) {
-    if (native?.frame && !media.file) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
+    if (native?.frame && (!media.file || media.local)) return 'data:image/jpeg;base64,' + await frame(url, t, media.headers);
     const until = (ev, ms, start) => new Promise((ok, ko) => { eye.addEventListener(ev, ok, { once: true }); eye.addEventListener('error', ko, { once: true }); setTimeout(ko, ms); start?.(); });
     if (!eye) { eye = h('video', { muted: true, playsinline: true, preload: 'auto' }); eye.muted = true; await until('loadeddata', 8000, () => { eye.src = url; }); }
     await until('seeked', 6000, () => { eye.currentTime = Math.min(t, s.dur - .5); });
