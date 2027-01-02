@@ -1163,13 +1163,36 @@ async function debrid(mine) {
   view.replaceChildren(h('h1', {}, 'AllDebrid'), tabs2, busy('Leyendo tu cuenta…'));
   myLib = null; const groups = await library(); if (mine !== turn) return;
   if (!groups.length) return view.replaceChildren(h('h1', {}, 'AllDebrid'), tabs2, note('No hay vídeos en tu cuenta', 'Aquí aparecen los enlaces que guardas y los archivos ya listos.'));
-  const out = h('div', { class: 'stack' });
-  const draw = q => out.replaceChildren(...groups.map(g => {
-    const fs = g.files.filter(f => (g.name + ' ' + f.name).toLowerCase().includes(q.toLowerCase()));
-    return fs.length ? h('section', { class: 'opts' }, h('h2', {}, g.name), fs.map(f => fileRow(f))) : null;
-  }).filter(Boolean));
-  view.replaceChildren(h('h1', {}, 'AllDebrid'), tabs2, h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : '', out);
-  draw('');
+  // Cosas que se pueden quitar: cada enlace guardado, y lo demás por grupos enteros, que es como lo borra AllDebrid.
+  const things = groups.flatMap(g => g.saved ? g.files.map(f => ({ key: f.link, link: f.link, name: f.name, files: [f] })) : [{ key: 'm' + g.id, id: g.id, name: g.name, files: g.files }]), heavy = l => l.reduce((n, t) => n + t.files.reduce((k, f) => k + (f.size || 0), 0), 0);
+  const gone = () => new Set(store.shared('ad.hide', [])), hide = (l, on) => { const now = gone(); for (const t of l) on ? now.add(t.key) : now.delete(t.key); store.setShared('ad.hide', [...now].filter(k => things.some(t => t.key === k))); };
+  let mode = '', text = ''; const sel = new Set(), out = h('div', { class: 'stack' }), foot = h('div', { class: 'adfoot' }), tools = h('div', { class: 'line adtools' });
+  const fits = t => (t.name + ' ' + t.files.map(f => f.name).join(' ')).toLowerCase().includes(text.toLowerCase()), shown = () => { const g = gone(); return things.filter(t => g.has(t.key) === (mode === 'ocultos') && fits(t)); };
+  const set = m => { mode = m; sel.clear(); draw(); (m ? foot : tools).querySelector('button')?.focus({ preventScroll: true }); };
+  function erase(l, from) {
+    const n = l.length, many = l.length === 1 && l[0].files.length > 1;
+    openMenu(from, n === 1 ? 'Borrar de AllDebrid' : `Borrar ${n} de AllDebrid`, `${n === 1 ? `«${l[0].name}»` + (many ? `, con sus ${l[0].files.length} vídeos,` : '') + ' se borra' : 'Se borran'} de tu cuenta${heavy(l) ? ` (${size(heavy(l))})` : ''}. No se puede deshacer. Lo que hayas descargado en este aparato no se toca.`, [['Cancelar', null], ['Borrar de mi cuenta', async () => {
+      const bad = await ad.remove({ links: l.filter(t => t.link).map(t => t.link), ids: l.filter(t => t.id).map(t => t.id) }, (i, all) => { if (all > 3) toast(`Borrando ${i} de ${all}…`); }).catch(() => l.length);
+      myLib = null; tabbed2.delete('alldebrid'); toast(bad ? `No se han podido borrar ${bad}. Prueba otra vez.` : n === 1 ? 'Borrado de tu AllDebrid.' : `${n} borrados de tu AllDebrid.`); if (mine === turn) debrid(mine);
+    }]]);
+  }
+  const away = l => { hide(l, true); toast(l.length === 1 ? 'Oculto en este aparato.' : `${l.length} ocultos en este aparato.`); set(''); };
+  const ask = (t, from) => openMenu(from, t.name, t.files.length > 1 ? `Es un grupo de ${t.files.length} vídeos: se quita entero.` : '', [['Ocultar en Nemo', () => away([t])], ['Borrar de AllDebrid', () => erase([t], from)], ['Cancelar', null]]);
+  function drawFoot() {
+    const l = shown(), on = things.filter(t => sel.has(t.key)), all = l.length && l.every(t => sel.has(t.key)), b = (name, fn, main) => h('button', { class: main ? 'main' : null, 'aria-disabled': fn ? null : 'true', onclick: e => fn?.(e.currentTarget) }, name);
+    const had = [...foot.children].indexOf(document.activeElement); foot.hidden = !mode; foot.replaceChildren(...(mode ? [h('strong', {}, on.length ? `${on.length} ${on.length === 1 ? 'marcado' : 'marcados'} · ${size(heavy(on)) || '0 MB'}` : 'Marca lo que sobra'), b(all ? 'Desmarcar todo' : 'Marcar todo', () => { l.forEach(t => all ? sel.delete(t.key) : sel.add(t.key)); draw(); }),
+      mode === 'ocultos' ? b('Volver a mostrar', on.length ? () => { hide(on, false); set(''); } : null) : b('Ocultar en Nemo', on.length ? () => away(on) : null), b('Borrar de AllDebrid', on.length ? me => erase(on, me) : null), b('Salir', () => set(''))] : [])); if (had > 0) foot.children[had]?.focus({ preventScroll: true });
+  }
+  const pickRow = t => { const b = h('button', { class: 'opt adpick', 'aria-pressed': String(sel.has(t.key)), onclick: () => { sel.has(t.key) ? sel.delete(t.key) : sel.add(t.key); b.setAttribute('aria-pressed', String(sel.has(t.key))); drawFoot(); } }, h('i', {}, icon('check')), h('span', {}, h('strong', {}, t.name), h('small', {}, [t.files.length > 1 && t.files.length + ' vídeos', size(heavy([t]))].filter(Boolean).join(' · ')))); return b; };
+  function draw() {
+    const l = shown(), off = gone().size;
+    tools.hidden = !!mode; tools.replaceChildren(h('button', { onclick: () => set('limpiar') }, icon('check'), 'Limpiar'), off ? h('button', { onclick: () => set('ocultos') }, `Ocultos (${off})`) : '');
+    drawFoot(); if (mode) return out.replaceChildren(h('section', { class: 'opts' }, l.length ? l.map(pickRow) : note(mode === 'ocultos' ? 'No hay nada oculto' : 'No hay nada que limpiar', '')));
+    const row = (f, t) => { const el = fileRow(f), b = el.matches('.opt') ? el : el.querySelector('.opt'); onHold(b, () => ask(t, b), true); return el; }, saved = l.filter(t => t.link), rest = l.filter(t => t.id), q = text.toLowerCase();
+    out.replaceChildren(...[saved.length && h('section', { class: 'opts' }, h('h2', {}, 'Enlaces guardados'), saved.map(t => row(t.files[0], t))), ...rest.map(t => h('section', { class: 'opts' }, h('h2', {}, t.name), t.files.filter(f => (t.name + ' ' + f.name).toLowerCase().includes(q)).map(f => row(f, t)))), !l.length && note(text ? 'No hay nada con ese nombre' : 'No queda nada a la vista', off && !text ? 'Lo que has ocultado está en «Ocultos».' : '')].filter(Boolean));
+  }
+  view.replaceChildren(h('h1', {}, 'AllDebrid'), tabs2, h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => { text = e.target.value.trim(); draw(); } })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : '', tools, foot, out);
+  draw();
 }
 
 // El código de AllDebrid pendiente se guarda: si Android cierra Nemo mientras se confirma en el navegador, se termina de conectar al volver.
