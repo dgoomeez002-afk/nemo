@@ -35,6 +35,7 @@ const colours = (p, q) => { const l = []; for (const a of [.08, .25, .42, .58, .
 // En el móvil la página no ocupa la barra de estado: se corrige con lo que dice el sistema.
 const frame = async () => { const q = await place(); q.y0 = q.y; if (!tv) { const top = Number(/ITYPE_STATUS_BAR.*?frame=\[0,0\]\[\d+,(\d+)\]|statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/s.exec(adb('shell', 'dumpsys', 'window').toString())?.slice(1).find(Boolean) || 0); const full = Number(/(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size').toString())[2]), page = await js('innerHeight*devicePixelRatio'); q.y0 = (top + q.y * page) / full; q.h = q.h * page / full; } return q; };
 const video = async n => { const q = await frame(), l = colours(look(n), q), kinds = new Set(l.map(c => c.map(v => v > 128 ? 1 : 0).join(''))); console.log('   ', n, JSON.stringify(q), JSON.stringify(l)); return kinds.size >= 3; };
+await wait(6000); await js("[...document.querySelectorAll('.overlay button')].find(b=>b.textContent==='Ahora no')?.click();0"); // el aviso de versión nueva
 await play(); await until('el vídeo', moving); await wait(6000);
 if (tv) { await key('KEYCODE_DPAD_DOWN'); shot('a1-botones'); ok('▼ va a los botones: ' + await js("document.querySelector('.picked')?.ariaLabel"), await js("!!document.querySelector('.picked')&&!document.querySelector('.menuing')")); for (let i = 0; i < 8 && await js("document.querySelector('.picked')?.ariaLabel") !== 'Ver en pequeño'; i++) await key('KEYCODE_DPAD_RIGHT'); await key('KEYCODE_DPAD_CENTER'); } else await js("document.querySelector('[aria-label=\"Ver en pequeño\"]').click();0");
 await wait(2500); ok('se ve el vídeo en pequeño', await video('a2-pequeno'));
@@ -60,10 +61,10 @@ await js("location.hash='#/ajustes/descargas';0"); await wait(1200); shot('b1-ba
 const got = await until('que termine', async () => { const x = (await down('list'))[0]; if (x.state === 'error') throw new Error(x.error); return x.state === 'lista' && x; }, 120000).catch(e => { console.log(e.message); return null; });
 ok('se descarga: ' + JSON.stringify(got), got); await js("location.reload();0"); await wait(5000); await js("location.hash='#/ajustes/descargas';0"); await wait(2500); shot('b2-lista'); ok('sale en la lista tras reiniciar: ' + (await text('.dlrow')).replace(/\n+/g, ' | '), (await text('.dlrow')).includes('Lista para ver'));
 if (got) {
-  adb('shell', 'svc', 'wifi', 'disable'); adb('shell', 'svc', 'data', 'disable'); await wait(3000);
+  adb('shell', 'svc', 'wifi', 'disable'); if (!tv) adb('shell', 'svc', 'data', 'disable'); await wait(3000);
   await js("[...document.querySelectorAll('.dlrow button')].find(b=>b.textContent==='Ver').click();0"); const x = await until('verla sin conexión', moving, 25000).catch(e => { console.log(e.message); return null; }); await wait(3000); shot('b3-sin-conexion'); ok('se ve sin conexión: ' + x?.pos + ' de ' + x?.dur + ' s', x);
   ok('capítulos del archivo', await until('capítulos', () => js("document.querySelector('.pticks').childElementCount"), 8000).catch(() => 0));
-  await js("document.querySelector('.player')?.close();0"); adb('shell', 'svc', 'wifi', 'enable'); adb('shell', 'svc', 'data', 'enable'); await wait(1500);
+  await js("document.querySelector('.player')?.close();0"); adb('shell', 'svc', 'wifi', 'enable'); if (!tv) adb('shell', 'svc', 'data', 'enable'); await wait(1500);
   console.log('borrar', JSON.stringify(await down('drop', got.id))); ok('se borra', !(await down('list')).length);
 }
 const bad = await down('add', { link: 'https://ad.test/9', url: SRV + 'v.mkv', name: 'enorme.mkv', size: 9e14 }); ok('avisa si no cabe: ' + bad.error, !!bad.error);
