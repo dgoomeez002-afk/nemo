@@ -26,15 +26,22 @@ export async function library() {
   const [links, mags] = await Promise.all([call('/v4/user/links'), call('/v4.1/magnet/status', { status: 'ready' })]);
   const ready = Object.values(mags.magnets || {}), groups = [];
   const saved = (links.links || []).filter(l => VIDEO.test(l.filename)).map(l => ({ name: l.filename, size: l.size, link: l.link }));
-  if (saved.length) groups.push({ name: 'Enlaces guardados', files: saved });
+  if (saved.length) groups.push({ name: 'Enlaces guardados', saved: true, files: saved });
   for (let i = 0; i < ready.length; i += 50) {
     const part = ready.slice(i, i + 50), got = await call('/v4/magnet/files', part.map(m => ['id[]', m.id]));
     for (const m of got.magnets || []) {
-      const files = flatten(m.files).filter(f => VIDEO.test(f.name));
-      if (files.length) groups.push({ name: part.find(x => x.id == m.id)?.filename || 'Archivos', files });
+      const all = flatten(m.files).filter(f => VIDEO.test(f.name)), files = all.filter(f => all.length < 2 || !/(^|[^a-z])sample([^a-z]|$)/i.test(f.name)); // las muestras sobran
+      if (files.length) groups.push({ id: m.id, name: part.find(x => x.id == m.id)?.filename || 'Archivos', files });
     }
   }
   return groups;
+}
+// Borra de la cuenta, sin vuelta atrás. Los enlaces guardados van juntos; lo demás, de uno en uno y sin prisas, que AllDebrid limita los pedidos.
+export async function remove({ links = [], ids = [] }, step = () => {}) {
+  let bad = 0, done = 0; const total = links.length + ids.length;
+  for (let i = 0; i < links.length; i += 50) { const l = links.slice(i, i + 50); await call('/v4/user/links/delete', l.map(x => ['links[]', x])).catch(() => { bad += l.length; }); step(done += l.length, total); }
+  for (const id of ids) { await call('/v4/magnet/delete', { id: String(id) }).catch(() => { bad++; }); step(++done, total); await new Promise(r => setTimeout(r, 130)); }
+  return bad;
 }
 async function settle(d) {
   for (let i = 0; d.delayed && !d.link; i++) {
