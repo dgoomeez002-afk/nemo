@@ -290,8 +290,8 @@ function start(media) { if (store.pref('play.out', false) && !tv && !store.kid()
 function timeUp(more) {
   const me = store.profile(), admin = store.adminOf(me), locks = admin?.pin ? [admin] : store.profiles().filter(p => !p.kid && p.pin), boss = admin?.pin ? admin.name : 'una persona mayor', none = store.limitToday(me) === 0 && store.usedToday() <= 0;
   openMenu(document.activeElement || document.body, none ? 'Hoy no toca ver vídeos' : 'Se acabó el tiempo de hoy', locks.length ? (admin?.pin ? admin.name : 'Una persona mayor') + ' puede dar más tiempo con su PIN.' : 'Podrás ver más otro día.', [
-    ['Cerrar', () => { closePlayer(); }],
-    ...(locks.length ? [['Dar 30 minutos más', async () => { if (await unlock({ name: boss, pin: locks }) !== null) { store.addUse(Math.min(0, store.timeLeft()) - 1800); more(); } else if (document.querySelector('.player')) timeUp(more); }]] : [])]);
+    ['Cerrar', () => { closePlayer(true); }],
+    ...(locks.length ? [['Dar 30 minutos más', async () => { if (await unlock({ name: boss, pin: locks }) !== null) { store.addUse(Math.min(0, store.timeLeft()) - 1800); more(); } else if (document.querySelector('.player,.mini-player')) timeUp(more); }]] : [])]);
 }
 const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], LIMITS = [null, 30, 60, 90, 120, 180, 0];
 const span = m => m == null ? 'Sin límite' : m === 0 ? 'Nada' : m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '');
@@ -327,6 +327,7 @@ function who(free) {
   ([...box.querySelectorAll('.people button')].find(b => b.dataset.id === at) || box.querySelector('button')).focus();
 }
 function enterAs(id) {
+  closePlayer(true); // lo que se veía en pequeño es del perfil anterior: se guarda en el suyo
   const started = !!here;
   store.useProfile(id); try { sessionStorage.setItem('nemo.now', JSON.stringify(id)); } catch { /* da igual */ }
   if (choosing) { choosing.box.remove(); choosing = null; }
@@ -1185,7 +1186,7 @@ async function linkPage(mine, id = '', code = '') {
 }
 // La tele recibe un vídeo de otro Nemo de la red. Se reproduce con su propio motor, y contesta con su estado al que lo ha enviado.
 if (tv && native.castReply) globalThis.__castIn = (id, text) => {
-  let out = {}; const box = () => document.querySelector('.player');
+  let out = {}; const box = () => document.querySelector('.player,.mini-player');
   try {
     const q = JSON.parse(text);
     if (q.action === 'play') {
@@ -1624,10 +1625,14 @@ function drawSide() {
   showLeft();
   const p = store.profile(), many = store.profiles().length > 1;
   document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
+    small && tv ? h('button', { class: 'round wide', 'aria-label': 'El vídeo en pequeño', title: 'El vídeo en pequeño', onclick: e => smallMenu(e.currentTarget) }, icon('pip')) : '',
     canOpen() ? h('a', { class: 'round wide roomy', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
     canSave() && (store.secret('alldebrid') || downs.length) ? h('a', { class: 'round wide roomy downlink' + (downs.some(x => x.state === 'baja') ? ' busy' : ''), href: '#/descargas', 'aria-label': 'Descargas', title: 'Descargas', 'aria-current': here?.page === 'descargas' ? 'page' : null }, icon('save')) : '',
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
+// En la tele no se puede tocar el vídeo pequeño: se maneja desde un botón de arriba.
+let small = null; addEventListener('nemo:mini', e => { const had = tv && document.activeElement?.title === 'El vídeo en pequeño'; small = e.detail; document.documentElement.classList.toggle('mini-on', !!small); if (tv && here) { drawSide(); if (had) document.querySelector('#side button,#side a')?.focus({ preventScroll: true }); } });
+function smallMenu(from) { const b = small, s = b?.remote.state(); if (b) openMenu(from, 'El vídeo en pequeño', b.getAttribute('aria-label'), [['Volver a pantalla completa', () => b.big()], [s.playing ? 'Pausar' : 'Reproducir', () => b.remote.cmd(s.playing ? 'pause' : 'play')], ['Más grande', () => b.size(1.25)], ['Más pequeño', () => b.size(.8)], ['Cerrar el vídeo', () => b.close()]]); }
 function drawTabs() {
   const now = href => href === '#/' + here.page ? 'page' : null;
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),

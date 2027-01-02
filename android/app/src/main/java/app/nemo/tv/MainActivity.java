@@ -18,6 +18,7 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
@@ -49,6 +50,9 @@ public class MainActivity extends Activity {
     private NativePlayer video;
     private final ExecutorService pool = Executors.newFixedThreadPool(8);
     private WebView web;
+    private PlayerView screen;
+    private FrameLayout root;
+    private boolean small;
     private SetupServer setup;
     private Updater updater;
     private Casting casting;
@@ -66,7 +70,10 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(BACK);
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         // El vídeo va debajo y la interfaz encima, transparente mientras se reproduce.
-        PlayerView screen = new PlayerView(this);
+        // No se toca ni coge el foco: en pequeño va delante de la interfaz, y los toques son para ella.
+        screen = new PlayerView(this) { @Override public boolean dispatchTouchEvent(MotionEvent e) { return false; } };
+        screen.setFocusable(false);
+        screen.setDescendantFocusability(FrameLayout.FOCUS_BLOCK_DESCENDANTS);
         video = new NativePlayer(this, screen, s -> js("window.__player && __player(" + s + ")"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -103,7 +110,7 @@ public class MainActivity extends Activity {
         });
         updater = new Updater(this, (percent, error) -> js("__update(" + percent + "," + (error == null ? "null" : JSONObject.quote(error)) + ")"));
         web.addJavascriptInterface(new Bridge(), "NemoNative");
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.addView(screen);
         root.addView(web);
@@ -166,6 +173,20 @@ public class MainActivity extends Activity {
     // En segundo plano no gasta: se para el vídeo y la interfaz, salvo que el móvil esté haciendo de mando.
     @Override protected void onStop() { super.onStop(); video.pause(); closeReceiver(); casting.stopFinding(); if (!casting.active()) web.onPause(); }
     @Override public void onTrimMemory(int level) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) js("window.__lean && __lean()"); }
+
+    private void place(double x, double y, double w, double h, boolean over) {
+        boolean on = w > 0;
+        if (!on && !small) return;
+        int W = web.getWidth(), H = web.getHeight();
+        FrameLayout.LayoutParams p = on ? new FrameLayout.LayoutParams((int) Math.round(w * W), (int) Math.round(h * H)) : new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        if (on) { p.leftMargin = web.getLeft() + (int) Math.round(x * W); p.topMargin = web.getTop() + (int) Math.round(y * H); }
+        p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+        small = on;
+        web.setBackgroundColor(on ? BACK : Color.TRANSPARENT);
+        View top = on && over ? screen : web;
+        if (root.getChildAt(root.getChildCount() - 1) != top) root.bringChildToFront(top);
+        screen.setLayoutParams(p);
+    }
 
     private synchronized void closeSetup() { if (setup != null) setup.stop(); setup = null; }
 
@@ -231,8 +252,10 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { web.setBackgroundColor(Color.TRANSPARENT); video.load(json); });
         }
         @JavascriptInterface public void player(String name, double a, double b) {
-            runOnUiThread(() -> { if (name.equals("stop")) web.setBackgroundColor(BACK); video.command(name, a, b); });
+            runOnUiThread(() -> { if (name.equals("stop")) { place(0, 0, 0, 0, false); web.setBackgroundColor(BACK); } video.command(name, a, b); });
         }
+        /** El vídeo en pequeño: dónde va, en partes de la pantalla. Con ancho 0 vuelve a ocuparla entera. */
+        @JavascriptInterface public void mini(double x, double y, double w, double h, boolean over) { runOnUiThread(() -> place(x, y, w, h, over)); }
         /** Un trozo de un archivo en base64, para leer los capítulos sin descargarlo entero. */
         @JavascriptInterface public void bytes(int id, String url, double start, double length, String headers) {
             pool.execute(() -> {
