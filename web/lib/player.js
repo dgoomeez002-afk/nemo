@@ -29,6 +29,7 @@ function ten(ahead) {
 export function play(media) {
   if (!webUrl(media.url) && !media.file) return toast('El enlace no es válido.');
   if (document.querySelector('.player')) return;
+  const old = document.querySelector('.mini-player'); if (old) { if (old.url === media.url && !media.carry) return old.big(); old.swap(); } // lo que se veía en pequeño deja su sitio
   const past = store.progress(media.key), from = past && !past.done && !past.est ? Math.max(0, past.pos - store.pref('play.back', 0)) : 0, back = document.activeElement, outer = pick(media.subtitles || []), name = media.heading || media.title;
   let url = media.url, version = '', s = { pos: from, dur: 0, audio: [], text: [], buffering: true }, at = Date.now(), closed = false, started = false, waited = 0; // started: ha llegado a arrancar; waited: lo que lleva sin hacerlo
   let mode = '', shown = 0, aim = 0, repeat = 0, sublist = '', speed = 1, fit = 0, sleep = 0, sleepAt = 0, marks = [], sub = null, lag = 0, lines = [];
@@ -69,20 +70,24 @@ export function play(media) {
     media.episode ? h('span', {}, media.episode) : null, media.overview ? h('p', { class: 'plot' }, media.overview) : null);
   // En Safari y en Chrome para Android, el propio navegador sabe mandar el vídeo (AirPlay o Cast).
   const beam = !tv && !canCast() && !media.file && ('webkitShowPlaybackTargetPicker' in HTMLVideoElement.prototype || ('remote' in HTMLVideoElement.prototype && matchMedia('(pointer:coarse)').matches));
+  const lessen = h('button', { class: 'pbtn', tabindex: '-1', 'aria-label': 'Ver en pequeño', title: 'Ver en pequeño y seguir en Nemo', onclick: () => shrink() }, icon('pip'));
   const sendTo = !tv && !media.file && (canCast() || beam) ? btn(icon('cast'), 'Ver en otra pantalla', () => elsewhere()) : null;
   const away = h('div', { class: 'away', hidden: true });
   const top = div('ptop', btn(icon('back'), 'Volver', () => close()), div('pnames', h('strong', { class: 'ptitle' }, name), media.episode ? h('span', { class: 'pep' }, media.episode) : null, badges),
-    tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), sendTo, kidAt, nowAt);
+    tv || store.kid() || media.file ? null : h('button', { class: 'pout', tabindex: '-1', title: iOS ? 'Abrir en VLC' : 'Abrir en otro reproductor', onclick: () => external() }, icon('out'), iOS ? 'Abrir en VLC' : 'Otro reproductor'), sendTo, tv ? null : lessen, kidAt, nowAt);
   const touch = { less: btn(ten(false), 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn(ten(true), 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: tv ? null : btn(icon('expand'), 'Pantalla completa', () => full()) };
-  const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, nextBtn, volBox, time, chap, hint, left, ends, touch.menu, touch.full));
-  const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, ask, upBox, sheet, problem);
+  const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, nextBtn, volBox, time, chap, hint, left, ends, tv ? lessen : null, touch.menu, touch.full));
+  const mplay = h('button', { class: 'round', onclick: () => toggle() }), mline = h('i', {}), grip = h('span', { class: 'mgrip', title: 'Arrastra para cambiar el tamaño' });
+  const mbar = div('mbar', div('mline', mline), h('button', { class: 'mname', title: 'Volver a pantalla completa', onclick: () => grow() }, h('strong', {}, name), media.episode ? h('small', {}, media.episode) : null), mplay, h('button', { class: 'round', 'aria-label': 'Volver a pantalla completa', title: 'Volver a pantalla completa', onclick: () => grow() }, icon('expand')), h('button', { class: 'round', 'aria-label': 'Cerrar el vídeo', title: 'Cerrar', onclick: () => close() }, icon('close')));
+  const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, ask, upBox, sheet, problem, mbar, grip);
+  let mini = !!media.carry?.mini, moved = false; if (mini) { box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); }
   if (!store.pref('play.info', true)) box.classList.add('noinfo'); if (!store.pref('src.tags', true)) badges.hidden = true;
-  document.body.append(box); document.documentElement.classList.add('playing');
+  document.body.append(box); if (!mini) document.documentElement.classList.add('playing');
   // La altura de la barra, para apoyar encima esos botones.
   new ResizeObserver(() => { const r = rail.getBoundingClientRect(); if (r.height) box.style.setProperty('--bar', Math.round(box.getBoundingClientRect().bottom - r.top) + 'px'); }).observe(box);
   const here = () => native?.load ? androidEngine(state) : deskEngine(state, box);
   let screen = media.carry?.cast || null, engine = screen ? castEngine(state, screen, media, media.carry.attached) : here();
-  hideBar(); if (!screen) native?.screen?.(true);
+  hideBar(); if (!screen && !mini) native?.screen?.(true);
 
   // ---------- estado ----------
   function state(n) {
@@ -110,7 +115,7 @@ export function play(media) {
     const pos = was.pos || from, redo = started && was.dur > 0 && !media.again; if (was.dur > 0 && pos / was.dur > .92) return false;
     const m = redo ? { ...media, again: true } : media.other(why); if (!m) return false;
     if (was.dur > 0) store.saveProgress(media.key, media.info, pos, was.dur);
-    m.carry = { speed, sleep, sleepAt, fit, quiet }; close(true); toast(redo ? 'El vídeo se ha cortado. Reintentando…' : 'Esa fuente no funciona. Probando otra…' + (m.quality ? ' ' + m.quality : '')); media.onnext(m); return true;
+    m.carry = { speed, sleep, sleepAt, fit, quiet, mini }; close(true); toast(redo ? 'El vídeo se ha cortado. Reintentando…' : 'Esa fuente no funciona. Probando otra…' + (m.quality ? ' ' + m.quality : '')); media.onnext(m); return true;
   }
   const slow = () => { if (started || closed || screen || document.hidden || !problem.hidden) return; waited += 200; if (waited === 35000) swap(s, 'tarda'); };
   // ---------- ver en otra pantalla ----------
@@ -153,7 +158,7 @@ export function play(media) {
     if (!ep && asked < 4 && Date.now() > retryAt) { asked++; retryAt = Date.now() + 20000; media.next.peek().then(x => { ep = x; retryAt = 0; if (!x) asked = 9; }).catch(() => {}); }
     const rest = (d - t) / speed, lead = Math.max(Math.min(180, d / 4), outro > d * .7 ? Math.min(600, d - outro) / speed : 0), last = media.next.auto && rest <= Math.min(30, d / 6);
     if (ep && !noNext && rest < lead + 60 && tries < 5 && Date.now() > retryAt) search();
-    const on = !!ep && !noNext && !leaving && mode === '' && rest <= lead; upBox.hidden = !on; upBox.classList.toggle('calm', !last);
+    const on = !!ep && !noNext && !leaving && !mini && mode === '' && rest <= lead; upBox.hidden = !on; upBox.classList.toggle('calm', !last);
     if (on) { upIn.textContent = media.next.auto ? 'Siguiente episodio en ' + (last ? Math.max(0, Math.ceil(rest)) + ' s' : clock(rest)) : 'Siguiente episodio'; upName.textContent = ep.label; upKeys.textContent = (last ? 'OK' : '▲') + ': ver ahora  ·  Atrás: quitar'; }
     return on;
   }
@@ -167,12 +172,13 @@ export function play(media) {
     if (leaving || closed || !ep) return; leaving = true; upBox.hidden = true; engine.pause(); wait.classList.add('on'); if (!up) toast('Buscando el siguiente episodio…');
     const m = up || await Promise.race([search(), new Promise(ok => setTimeout(ok, 25000, null))]);
     if (closed) return; if (m) return goNext(m);
+    if (mini) { close(); return toast('No se ha encontrado una fuente para el siguiente episodio.'); }
     if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur); close(true); if (screen) stopCast(); native?.screen?.(false); unfull(); toast('Elige una fuente para el siguiente episodio.'); media.next.open();
   }
   function dropNext() { noNext = true; paint(); }
   function goNext(m) {
     if (!m || closed) return; if (s.dur) store.saveProgress(media.key, media.info, s.dur, s.dur);
-    m.carry = { speed, sleep, sleepAt, fit, quiet, cast: screen }; close(true); media.onnext(m);
+    m.carry = { speed, sleep, sleepAt, fit, quiet, mini, cast: screen }; close(true); media.onnext(m);
   }
   function ended() {
     if (leaving) return;
@@ -209,6 +215,7 @@ export function play(media) {
     wait.classList.toggle('on', !!s.buffering || leaving);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d && !live); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
     hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand || (!tv && finger()) ? '' : tuning ? '◀ ▶ volumen  ·  OK listo' : pick2 ? pick2.getAttribute('aria-label') : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '  ·  ▲ botones' : '  ·  F pantalla completa');
+    if (mini) { mline.style.width = pct; if (mplay.dataset.on !== String(!!s.playing)) { mplay.dataset.on = !!s.playing; mplay.replaceChildren(icon(s.playing ? 'pause' : 'play')); mplay.setAttribute('aria-label', s.playing ? 'Pausar' : 'Reproducir'); } }
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
     if (nextBtn) { nextBtn.hidden = !ep || leaving; nextBtn.title = ep ? 'Siguiente: ' + ep.label : ''; }
     if (pick2 && (pick2.hidden || !box.classList.contains('show') || mode !== '')) pick2 = null; if (pick2 !== volBtn) tuning = false;
@@ -325,8 +332,9 @@ export function play(media) {
   }
 
   // ---------- mando, teclado y ratón ----------
-  function picks() { return [touch.less, pp, touch.more, nextBtn, screen ? null : volBtn, touch.menu].filter(Boolean); }
+  function picks() { return [touch.less, pp, touch.more, nextBtn, screen ? null : volBtn, screen ? null : lessen, touch.menu].filter(Boolean); }
   function keys(e) {
+    if (mini) return tv || (e.key !== 'i' && e.key !== 'I') || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.overlay') || e.target.matches?.('input,select,textarea') ? undefined : grow();
     const k = e.key; if (e.ctrlKey || e.metaKey || e.altKey || [...document.querySelectorAll('.overlay')].pop() !== box) return; // con un menú encima, las teclas son suyas
     e.stopPropagation();
     if (!problem.hidden) { if (k === 'Escape') close(); return; }
@@ -344,6 +352,7 @@ export function play(media) {
     else if (k === 'ArrowUp') upBox.hidden ? wake() : nextNow();
     else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !upBox.hidden && !upBox.classList.contains('calm') && k === 'Enter' ? nextNow() : !skip.hidden && s.playing && k === 'Enter' ? leap() : toggle(); }
     else if (k === 'f' || k === 'F') full();
+    else if (!tv && (k === 'i' || k === 'I')) shrink();
     else if (!tv && !screen && (k === 'm' || k === 'M')) { if (!e.repeat) hush(); }
     else if (!tv && !screen && !iOS && (k === '+' || k === '-')) loud((quiet ? 0 : vol) + (k === '+' ? 5 : -5));
     else if (k === 'Escape') goBack();
@@ -357,22 +366,66 @@ export function play(media) {
     if (!upBox.hidden) return dropNext();
     close();
   }
+  // ---------- en pequeño, para seguir por Nemo ----------
+  // El vídeo no se vuelve a abrir: es la misma caja, puesta en una esquina. En Android la imagen es del sistema, así que hay que decirle dónde va.
+  let corner = tv ? 'br' : store.shared('mini.at', 'br'), wide = Number(store.shared('mini.w', 0)) || 0, sentAt = '';
+  const limits = () => { const most = Math.min(innerWidth - 24, (innerHeight - 190) * 16 / 9, 1100), least = Math.min(200, most); return [least, Math.max(least, most)]; };
+  function place() {
+    if (!mini || closed) return; const [a, b] = limits(); box.style.setProperty('--mw', Math.round(Math.max(a, Math.min(b, wide || (tv ? innerWidth * .27 : innerWidth < 600 ? innerWidth * .6 : 380)))) + 'px'); box.dataset.c = corner; box.classList.toggle('tiny', box.offsetWidth < 270); seat();
+  }
+  // Con una ventana de Nemo abierta encima, la imagen de Android se esconde detrás para no taparla.
+  function seat() {
+    if (!native?.mini || closed) return; if (!mini) { sentAt = ''; return native.mini(0, 0, 0, 0, false); }
+    const r = box.getBoundingClientRect(), y = r.top + parseFloat(getComputedStyle(box).paddingTop), at = [r.left / innerWidth, y / innerHeight, r.width / innerWidth, r.width * .5625 / innerHeight].map(x => Math.round(x * 1e4) / 1e4), over = !document.querySelector('.overlay'), k = at + '|' + over;
+    if (k !== sentAt) { sentAt = k; native.mini(...at, over); }
+  }
+  const told = () => dispatchEvent(new CustomEvent('nemo:mini', { detail: mini && !closed ? box : null }));
+  function shrink() {
+    if (mini || closed) return; if (screen || !problem.hidden) return close(); // en otra pantalla ya queda su barra abajo
+    if (live) settle(); mode = ''; sublist = ''; pick2 = null; tuning = false; clearTimeout(idle); sheet.replaceChildren(); volBox.classList.remove('open'); unfull(); save(); upright = false;
+    mini = true; box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); box.setAttribute('role', 'region'); document.documentElement.classList.remove('playing'); native?.screen?.(false);
+    place(); paint(); told(); if (back?.isConnected) back.focus({ preventScroll: true });
+  }
+  function grow() {
+    if (!mini || closed) return; mini = false; box.classList.replace('mini-player', 'player'); box.classList.add('overlay'); box.setAttribute('role', 'dialog'); box.style.transform = ''; document.documentElement.classList.add('playing');
+    native?.screen?.(true); seat(); told(); box.focus({ preventScroll: true }); wake(4000);
+  }
+  // Arrastrar la mueve y se queda en la esquina más cercana; desde la punta se cambia el tamaño.
+  let hold = null;
+  if (!tv) {
+    box.addEventListener('pointerdown', e => { moved = false; if (!mini || e.button) return; const size = on2(e, '.mgrip'); if (!size && on2(e, '.round')) return; hold = { id: e.pointerId, x: e.clientX, y: e.clientY, size, w: box.offsetWidth }; if (size) { box.setPointerCapture(e.pointerId); e.preventDefault(); } });
+    box.addEventListener('pointermove', e => {
+      if (!hold || hold.id !== e.pointerId) return; const dx = e.clientX - hold.x, dy = e.clientY - hold.y; if (!moved && Math.hypot(dx, dy) < 7) return; if (!moved) { moved = true; box.setPointerCapture(e.pointerId); box.classList.add('held'); }
+      if (hold.size) { const x = corner[1] === 'r' ? -dx : dx, y = (corner[0] === 'b' ? -dy : dy) * 16 / 9, [a, b] = limits(); wide = Math.max(a, Math.min(b, hold.w + (Math.abs(x) > Math.abs(y) ? x : y))); place(); }
+      else { box.style.transform = `translate(${dx}px,${dy}px)`; seat(); }
+    });
+    const drop = e => {
+      if (!hold || hold.id !== e.pointerId) return; const was = hold; hold = null; box.classList.remove('held'); if (!moved) return;
+      if (was.size) store.setShared('mini.w', Math.round(wide)); else { const r = box.getBoundingClientRect(); corner = (r.top + r.height / 2 < innerHeight / 2 ? 't' : 'b') + (r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r'); store.setShared('mini.at', corner); box.style.transform = ''; place(); }
+    };
+    box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
+    box.addEventListener('click', e => { if (mini && moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+  const resized = () => place(), watch = native?.mini ? new MutationObserver(seat) : null; addEventListener('resize', resized); watch?.observe(document.body, { childList: true });
+  box.big = grow; box.url = media.url; box.swap = () => { save(); close(true); };
+  box.size = by => { const [a, b] = limits(); wide = Math.max(a, Math.min(b, box.offsetWidth * by)); store.setShared('mini.w', Math.round(wide)); place(); };
   function full() { if (tv) return; if (hand) { upright = !upright; return native.screen(!upright); } const e = document.documentElement, ask = e.requestFullscreen || e.webkitRequestFullscreen; if (!ask) return engine.video?.webkitEnterFullscreen?.(); if (document.fullscreenElement || document.webkitFullscreenElement) return unfull(); try { ask.call(e)?.catch?.(() => {}); } catch { /* no deja */ } } // el iPad sí deja con los controles de Nemo; el iPhone, solo el vídeo
   function unfull() { if (document.fullscreenElement || document.webkitFullscreenElement) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch { /* ya está */ } }
   const finger = () => matchMedia('(pointer:coarse)').matches; let lastTap = 0, spun = 0;
-  box.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && mode === '') wake(2500); });
+  box.addEventListener('pointermove', e => { if (!mini && e.pointerType === 'mouse' && mode === '') wake(2500); });
   // Por el camino del toque y no por su destino: el icono pulsado puede haberse cambiado ya por otro.
   const on2 = (e, what) => e.composedPath().some(x => x.matches?.(what));
   box.addEventListener('click', e => {
+    if (mini) { if (!tv && !on2(e, 'button,.mgrip')) grow(); return; }
     if (tv || mode === 'panel' || on2(e, 'button,.prail,.pvol,.shot,.problem,.upnext')) return; volBox.classList.remove('open');
     if (!finger()) return toggle();
     if (Date.now() - lastTap < 300) seek(now() + (e.clientX > innerWidth / 2 ? STEP : -STEP)); else if (Date.now() < shown) { shown = 0; paint(); } else wake();
     lastTap = Date.now();
   });
-  if (!tv && !iOS) box.addEventListener('wheel', e => { if (mode === '' && !screen && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); if (Date.now() - spun < 40) return; spun = Date.now(); loud((quiet ? 0 : vol) + (e.deltaY < 0 ? 5 : -5)); } }, { passive: false });
-  box.addEventListener('dblclick', e => { if (!finger() && !on2(e, 'button,.prail,.pvol')) full(); });
+  if (!tv && !iOS) box.addEventListener('wheel', e => { if (!mini && mode === '' && !screen && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); if (Date.now() - spun < 40) return; spun = Date.now(); loud((quiet ? 0 : vol) + (e.deltaY < 0 ? 5 : -5)); } }, { passive: false });
+  box.addEventListener('dblclick', e => { if (!mini && !finger() && !on2(e, 'button,.prail,.pvol')) full(); });
   document.addEventListener('keydown', keys, true);
-  globalThis.__media = a => ({ toggle, play: engine.play, pause: engine.pause, next: () => scrub(30), prev: () => scrub(-30) }[a]?.());
+  globalThis.__media = a => ({ toggle, play: engine.play, pause: engine.pause, next: () => mini ? seek(now() + 30) : scrub(30), prev: () => mini ? seek(now() - 30) : scrub(-30) }[a]?.());
 
   // ---------- otros reproductores, errores y cierre ----------
   const external = () => { engine.pause(); return openOut(url, media.title); };
@@ -388,7 +441,7 @@ export function play(media) {
     problem.querySelector('button').focus();
   }
   function fail() {
-    if (!problem.hidden) return;
+    if (!problem.hidden) return; if (mini) { close(); return toast('No se ha podido abrir el vídeo.' + none()); }
     if (native?.load) { close(); return toast('Este aparato no admite el formato del vídeo.' + none()); }
     const more = media.streams?.length && media.convert; mode = ''; sheet.replaceChildren(); paint();
     problem.replaceChildren(h('h2', {}, native?.media ? 'No se ha podido abrir este vídeo' : 'Este navegador no puede con el vídeo'), h('p', {}, media.file ? 'El archivo está dañado, o su imagen lleva un formato que no se puede leer aquí.' + (native?.media ? '' : ' Pruébalo en la app de Nemo para PC o Mac.') : native?.media ? 'El enlace no responde o el archivo está dañado. Prueba otra fuente.' : 'El navegador no entiende el formato, o el servidor no deja que una web lea el archivo. ' + (more ? 'Prueba otra versión o ábrelo en VLC.' : 'Ábrelo en la app de Nemo para PC, Mac o tele, o en VLC.'), none()),
@@ -397,11 +450,11 @@ export function play(media) {
   }
   function close(moving) {
     if (closed) return;
-    if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null;
+    if (!moving) save(); if (spent) store.addUse(spent); closed = true; clearInterval(tick); clearInterval(saver); clearTimeout(idle); document.removeEventListener('keydown', keys, true); removeEventListener('pagehide', save); globalThis.__media = null; removeEventListener('resize', resized); watch?.disconnect();
     document.querySelector('.castpop')?.back(); const stay = screen && !s.ended && !s.error && !s.stopped && !store.kid(); engine.destroy(!!screen && (moving || stay)); dropEye(); if (!moving) native?.screen?.(false);
     if (!moving && stay) showBar(x => play({ ...x.media, carry: { speed, sleep: 0, sleepAt: 0, fit, cast: x.device, attached: true } }));
     if (!moving) unfull();
-    document.documentElement.classList.remove('playing'); box.remove(); back?.focus?.({ preventScroll: true }); if (!moving) media.onclose?.();
+    if (!mini) document.documentElement.classList.remove('playing'); box.remove(); if (!mini) back?.focus?.({ preventScroll: true }); told(); if (!moving) media.onclose?.();
     if (!moving && s.dur && (s.ended || now() / s.dur > .92) && media.info?.id) dispatchEvent(new CustomEvent('nemo:seen', { detail: media.info }));
   }
   box.close = close; box.back = goBack;
@@ -409,7 +462,7 @@ export function play(media) {
   // Chrome dice cuánto audio ha descodificado: si es cero, el formato del sonido no es compatible.
   let mute = native?.load ? 1 : 0; const deaf = () => { const v = engine.video; if (mute || !v || !s.playing || now() < from + 6 || !(v.webkitVideoDecodedByteCount > 0)) return; mute = 1; if (v.webkitAudioDecodedByteCount === 0) toast('Sin sonido. ' + (engine.why?.() || 'El audio de este vídeo no es compatible aquí.') + ' Prueba otra fuente' + (store.kid() ? '.' : ' o la app de Nemo.')); };
   const tick = setInterval(() => { deaf(); slow(); clockKid(); if (!closed) paint(); }, 200), saver = setInterval(save, 10000); addEventListener('pagehide', save);
-  box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); setVol(); wake(5000);
+  box.focus({ preventScroll: true }); engine.load(url, from, media.headers || {}); if (speed !== 1) engine.speed(speed); if (fit) engine.fit(fit); setVol(); wake(5000); if (mini) { place(); told(); }
   if (!/\.(mp4|m3u8|webm)(\?|$)/i.test(url)) chapters((a, n) => bytes(url, a, n, media.headers)).then(c => { if (!closed) { marks = c; drawTicks(); if (looked) recut(); } }, () => {});
 }
 // En el reproductor que tenga el aparato: VLC en el iPhone, y en un ordenador sin la app, una lista que se abre con doble clic.
@@ -421,5 +474,6 @@ export async function openOut(url, title) {
 }
 // Para verlo sin conexión en el iPhone: VLC lo descarga y lo guarda él. Una web no puede guardar los archivos de AllDebrid.
 export const saveInVlc = (url, name) => location.assign('vlc-x-callback://x-callback-url/download?url=' + encodeURIComponent(url) + '&filename=' + encodeURIComponent(String(name).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 180)));
-export const closePlayer = () => { const o = document.querySelector('.player'); o?.close(); return !!o; };
+// Al cambiar de página, lo que se ve en pequeño sigue; con all se cierra también.
+export const closePlayer = all => { const o = document.querySelector(all ? '.player,.mini-player' : '.player'); o?.close(); return !!o; };
 export const backPlayer = () => { const o = document.querySelector('.player'); o?.back(); return !!o; };
