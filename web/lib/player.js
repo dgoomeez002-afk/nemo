@@ -78,9 +78,9 @@ export function play(media) {
   const touch = { less: btn(ten(false), 'Retroceder 10 segundos', () => seek(now() - STEP)), more: btn(ten(true), 'Avanzar 10 segundos', () => seek(now() + STEP)), menu: btn(icon('sliders'), 'Audio y subtítulos', () => panel()), full: tv ? null : btn(icon('expand'), 'Pantalla completa', () => full()) };
   const foot = div('pfoot', about, aimed, strip, rail, div('prow', touch.less, pp, touch.more, nextBtn, volBox, time, chap, hint, left, ends, tv ? lessen : null, touch.menu, touch.full));
   const mplay = h('button', { class: 'round', onclick: () => toggle() }), mline = h('i', {}), grip = h('span', { class: 'mgrip', title: 'Arrastra para cambiar el tamaño' });
-  const mbar = div('mbar', div('mline', mline), h('button', { class: 'mname', title: 'Volver a pantalla completa', onclick: () => grow() }, h('strong', {}, name), media.episode ? h('small', {}, media.episode) : null), mplay, h('button', { class: 'round', 'aria-label': 'Volver a pantalla completa', title: 'Volver a pantalla completa', onclick: () => grow() }, icon('expand')), h('button', { class: 'round', 'aria-label': 'Cerrar el vídeo', title: 'Cerrar', onclick: () => close() }, icon('close')));
+  const mbar = div('mbar', div('mline', mline), h('button', { class: 'mname', tabindex: tv ? '-1' : null, title: 'Volver a pantalla completa', onclick: () => grow() }, h('strong', {}, name), media.episode ? h('small', {}, media.episode) : null, tv ? h('small', { class: 'mtip' }, 'OK: pantalla completa  ·  Mantén OK: más') : null), mplay, h('button', { class: 'round', 'aria-label': 'Volver a pantalla completa', title: 'Volver a pantalla completa', onclick: () => grow() }, icon('expand')), h('button', { class: 'round', 'aria-label': 'Cerrar el vídeo', title: 'Cerrar', onclick: () => close() }, icon('close')));
   const box = h('div', { class: 'overlay player' + (native?.load ? ' over' : ''), role: 'dialog', 'aria-label': media.title, tabindex: '-1' }, text, wait, away, div('pshade'), top, foot, ask, upBox, sheet, problem, mbar, grip);
-  let mini = !!media.carry?.mini, moved = false; if (mini) { box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); }
+  let mini = !!media.carry?.mini, moved = false, shrunk = 0; if (mini) { box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); }
   if (!store.pref('play.info', true)) box.classList.add('noinfo'); if (!store.pref('src.tags', true)) badges.hidden = true;
   document.body.append(box); if (!mini) document.documentElement.classList.add('playing');
   // La altura de la barra, para apoyar encima esos botones.
@@ -214,7 +214,7 @@ export function play(media) {
     if (pp.dataset.on !== String(!!(live?.on ?? s.playing))) { const on = !!(live?.on ?? s.playing); pp.dataset.on = on; pp.replaceChildren(icon(on ? 'pause' : 'play')); pp.setAttribute('aria-label', on ? 'Pausar' : 'Reproducir'); }
     wait.classList.toggle('on', !!s.buffering || leaving);
     box.classList.toggle('paused', !s.playing && !s.buffering && !!d && !live); box.classList.toggle('show', mode !== '' || !s.playing || !!screen || Date.now() < shown); box.classList.toggle('scrub', scrubbing); box.classList.toggle('menuing', mode === 'panel');
-    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand || (!tv && finger()) ? '' : tuning ? '◀ ▶ volumen  ·  OK listo' : pick2 ? pick2.getAttribute('aria-label') : '◀ ▶ buscar  ·  ▼ audio y subtítulos' + (tv ? '  ·  ▲ botones' : '  ·  F pantalla completa');
+    hint.textContent = scrubbing ? 'OK para ir aquí' : iOS || hand || (!tv && finger()) ? '' : tuning ? '◀ ▶ volumen  ·  OK listo' : pick2 ? pick2.getAttribute('aria-label') : tv ? '◀ ▶ buscar  ·  ' + (store.pref('play.down', false) ? '▲ botones  ·  ▼ audio y subtítulos' : '▲ ▼ botones') : '◀ ▶ buscar  ·  ▼ audio y subtítulos  ·  F pantalla completa';
     if (mini) { mline.style.width = pct; if (mplay.dataset.on !== String(!!s.playing)) { mplay.dataset.on = !!s.playing; mplay.replaceChildren(icon(s.playing ? 'pause' : 'play')); mplay.setAttribute('aria-label', s.playing ? 'Pausar' : 'Reproducir'); } }
     look(d); if (gone && (t < gone.start - 2 || t > gone.end + 30)) gone = null; const soon = upcoming(t, d), k = cutAt(t); skip.hidden = !k || mode !== '' || soon || leaving; if (k) { const say = (tv ? 'OK: ' : '') + k.label; if (skip.textContent !== say) skip.textContent = say; }
     if (nextBtn) { nextBtn.hidden = !ep || leaving; nextBtn.title = ep ? 'Siguiente: ' + ep.label : ''; }
@@ -342,13 +342,12 @@ export function play(media) {
     repeat = e.repeat ? repeat + 1 : 0; const step = STEP * (repeat > 25 ? 12 : repeat > 10 ? 3 : 1);
     const side = k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, tops = tv ? picks().filter(b => !b.hidden) : [];
     if (tuning && side) loud((quiet ? 0 : vol) + side * 5);
-    else if (pick2 && k === 'ArrowDown') { pick2 = null; wake(); }
+    else if (pick2 && (k === 'ArrowDown' || k === 'ArrowUp')) { tuning = false; pick2 = null; wake(); } // de vuelta a la barra de tiempo
     else if (pick2 && side) { tuning = false; pick2 = tops[tops.indexOf(pick2) + side] || pick2; wake(6000); }
-    else if (pick2 && k === 'ArrowUp') wake(6000);
     else if (pick2 && k === 'Enter') { if (!e.repeat) { pick2.click(); if (mode === '') wake(6000); } }
-    else if (tv && k === 'ArrowUp' && upBox.hidden && mode === '' && box.classList.contains('show')) { pick2 = nextBtn && !nextBtn.hidden ? nextBtn : pp; wake(6000); } // el primer ▲ solo enseña los controles
+    else if (tv && mode === '' && (k === 'ArrowUp' ? upBox.hidden : k === 'ArrowDown' && !store.pref('play.down', false))) { shown = Date.now() + 6000; box.classList.add('show'); pick2 = pp; wake(6000); } // ▲ y ▼ llevan a los botones
     else if (k === 'ArrowLeft' || k === 'ArrowRight') scrub(k === 'ArrowRight' ? step : -step);
-    else if (k === 'ArrowDown') panel();
+    else if (k === 'ArrowDown') tv && mode === 'scrub' ? wake() : panel();
     else if (k === 'ArrowUp') upBox.hidden ? wake() : nextNow();
     else if (k === 'Enter' || k === ' ') { if (!e.repeat) mode === 'scrub' ? commit() : !upBox.hidden && !upBox.classList.contains('calm') && k === 'Enter' ? nextNow() : !skip.hidden && s.playing && k === 'Enter' ? leap() : toggle(); }
     else if (k === 'f' || k === 'F') full();
@@ -383,8 +382,8 @@ export function play(media) {
   function shrink() {
     if (mini || closed) return; if (screen || !problem.hidden) return close(); // en otra pantalla ya queda su barra abajo
     if (live) settle(); mode = ''; sublist = ''; pick2 = null; tuning = false; clearTimeout(idle); sheet.replaceChildren(); volBox.classList.remove('open'); unfull(); save(); upright = false;
-    mini = true; box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); box.setAttribute('role', 'region'); document.documentElement.classList.remove('playing'); native?.screen?.(false);
-    place(); paint(); told(); if (back?.isConnected) back.focus({ preventScroll: true });
+    mini = true; shrunk = Date.now(); box.fresh = true; box.classList.replace('player', 'mini-player'); box.classList.remove('overlay'); box.setAttribute('role', 'region'); document.documentElement.classList.remove('playing'); native?.screen?.(false);
+    place(); paint(); if (back?.isConnected) back.focus({ preventScroll: true }); told();
   }
   function grow() {
     if (!mini || closed) return; mini = false; box.classList.replace('mini-player', 'player'); box.classList.add('overlay'); box.setAttribute('role', 'dialog'); box.style.transform = ''; document.documentElement.classList.add('playing');
@@ -416,7 +415,7 @@ export function play(media) {
   // Por el camino del toque y no por su destino: el icono pulsado puede haberse cambiado ya por otro.
   const on2 = (e, what) => e.composedPath().some(x => x.matches?.(what));
   box.addEventListener('click', e => {
-    if (mini) { if (!tv && !on2(e, 'button,.mgrip')) grow(); return; }
+    if (mini) { if (Date.now() - shrunk > 600 && !on2(e, 'button,.mgrip')) grow(); return; }
     if (tv || mode === 'panel' || on2(e, 'button,.prail,.pvol,.shot,.problem,.upnext')) return; volBox.classList.remove('open');
     if (!finger()) return toggle();
     if (Date.now() - lastTap < 300) seek(now() + (e.clientX > innerWidth / 2 ? STEP : -STEP)); else if (Date.now() < shown) { shown = 0; paint(); } else wake();
