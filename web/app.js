@@ -1472,7 +1472,7 @@ function settings(mine, part) {
     ficha: ['Ficha', () => lines(lin('Apartados de la ficha', 'Reparto, tráileres, detalles, colección…', null, b => sorter(b, 'Apartados de la ficha', tv ? 'Las flechas suben o bajan cada apartado.' : 'Arrastra por los puntos para cambiar el orden.', () => ordered(kid ? PARTS.filter(x => !['trailers', 'comentarios'].includes(x[0])) : PARTS, 'page.order'), 'page.order', 'page.', id => store.pref('page.' + id, true), () => { for (const [id] of PARTS) store.setPref('page.' + id, undefined); store.setPref('page.order', ''); })),
       sw('page.tabs', 'Apartados en pestañas', 'Una fila de botones para pasar de uno a otro.', false), sw('page.rate', 'Nota de los títulos', 'La de TMDB.', true), choose('page.eprate', 'Nota de los episodios', 'La de TMDB.', [['ver', 'Mostrar'], ['vistos', 'Solo en los vistos'], ['no', 'Ocultar']], 'ver'),
       choose('page.eps', 'Episodios', 'Cómo se ven en la ficha de una serie.', [['lista', 'Lista', 'Uno debajo de otro, con su sinopsis'], ['tarjetas', 'Tarjetas', 'Con la imagen grande']], 'lista'), sw('page.blur', 'Difuminar los no vistos', 'La imagen de los episodios que no has visto, para no destripar nada.', false), sw('page.shuffle', 'Episodio al azar', 'Un botón para ver cualquiera de la serie.', false), tv || kid ? null : sw('page.trailer', 'Tráiler en la cabecera', 'Sin sonido, detrás de la ficha.', false))],
-    reproduccion: ['Reproducción', () => lines(tv ? sw('play.rate', 'Igualar frecuencia de imagen', 'La tele cambia a la del vídeo para que el movimiento sea más suave. Puede verse negro un segundo al empezar.', false) : null, sw('play.thumbs', 'Miniaturas en la barra de tiempo', 'Imágenes del vídeo al buscar un punto.', true), choose('play.back', 'Retroceder al reanudar', 'Vuelve un poco atrás al seguir viendo algo.', [[0, 'No'], [5, '5 segundos'], [10, '10 segundos'], [20, '20 segundos'], [30, '30 segundos']], 0),
+    reproduccion: ['Reproducción', () => lines(tv ? sw('play.down', 'La flecha ▼ abre audio y subtítulos', 'Apagado, ▲ y ▼ llevan a los botones del vídeo: 10 segundos, volumen, audio y subtítulos…', false) : null, tv ? sw('play.rate', 'Igualar frecuencia de imagen', 'La tele cambia a la del vídeo para que el movimiento sea más suave. Puede verse negro un segundo al empezar.', false) : null, sw('play.thumbs', 'Miniaturas en la barra de tiempo', 'Imágenes del vídeo al buscar un punto.', true), choose('play.back', 'Retroceder al reanudar', 'Vuelve un poco atrás al seguir viendo algo.', [[0, 'No'], [5, '5 segundos'], [10, '10 segundos'], [20, '20 segundos'], [30, '30 segundos']], 0),
       sw('autonext', 'Siguiente episodio automático', 'Al acabar empieza solo, con la calidad y el idioma más parecidos.', true), sw('src.retry', 'Probar otra fuente si falla', 'Si un vídeo no se abre o se corta, pasa solo a la más parecida.', true), sw('play.info', 'Sinopsis al pausar', 'Título y argumento mientras está en pausa.', true), sw('src.tags', 'Etiquetas en el reproductor', '4K, HDR, Dolby… bajo el título.', true), kid ? null : sw('play.vote', 'Pedir la nota al terminar', 'Del 1 al 10. Se guarda en tu perfil.', false), !tv && !kid && (native?.open || iPhone) ? sw('play.out', 'Reproducir siempre en otra app', iPhone ? 'Abre VLC directamente.' : 'Abre tu reproductor directamente.', false) : null)],
     audio: ['Audio y subtítulos', () => lines(choose('lang.audio', 'Idioma del audio', 'El que se elige al empezar. En cada serie se recuerda lo último que pongas.', LANGS, ''), choose('lang.text', 'Subtítulos', 'Los que se ponen al empezar, si el vídeo o tus addons los tienen.', [['', 'Los del vídeo'], ['off', 'Desactivados'], ...LANGS.slice(1)], ''), choose('sub.size', 'Tamaño de los subtítulos', '', [[.75, 'Pequeño'], [1, 'Normal'], [1.3, 'Grande'], [1.65, 'Muy grande']], 1), sw('sub.back', 'Fondo en los subtítulos', 'Una caja oscura detrás del texto.', false))],
   };
@@ -1625,13 +1625,31 @@ function drawSide() {
   showLeft();
   const p = store.profile(), many = store.profiles().length > 1;
   document.getElementById('side').replaceChildren(leftBox, h('button', { class: 'me', 'aria-label': (many ? 'Cambiar de perfil. ' : 'Perfiles. ') + p.name, title: p.name, onclick: () => many ? who(true) : go('#/ajustes/perfiles') }, face(p.face)),
-    small && tv ? h('button', { class: 'round wide', 'aria-label': 'El vídeo en pequeño', title: 'El vídeo en pequeño', onclick: e => smallMenu(e.currentTarget) }, icon('pip')) : '',
+    small && tv ? smallBtn() : '',
     canOpen() ? h('a', { class: 'round wide roomy', href: '#/ajustes/abrir', 'aria-label': 'Abrir un vídeo', title: 'Abrir un vídeo' }, icon('film')) : '',
     canSave() && (store.secret('alldebrid') || downs.length) ? h('a', { class: 'round wide roomy downlink' + (downs.some(x => x.state === 'baja') ? ' busy' : ''), href: '#/descargas', 'aria-label': 'Descargas', title: 'Descargas', 'aria-current': here?.page === 'descargas' ? 'page' : null }, icon('save')) : '',
     h('a', { class: 'round wide', href: '#/ajustes', 'aria-label': 'Ajustes', 'aria-current': here?.page === 'ajustes' ? 'page' : null }, icon('gear')));
 }
-// En la tele no se puede tocar el vídeo pequeño: se maneja desde un botón de arriba.
-let small = null; addEventListener('nemo:mini', e => { const had = tv && document.activeElement?.title === 'El vídeo en pequeño'; small = e.detail; document.documentElement.classList.toggle('mini-on', !!small); if (tv && here) { drawSide(); if (had) document.querySelector('#side button,#side a')?.focus({ preventScroll: true }); } });
+// ---------- el vídeo en pequeño, con el mando ----------
+// Al hacerlo pequeño queda elegido: OK lo agranda y las flechas vuelven a la página. Se vuelve a él con ▶ o ▼ cuando ya no hay nada más en esa dirección,
+// con Atrás en Inicio, desde el botón de arriba o manteniendo Atrás en cualquier sitio.
+let small = null, smallFrom = null;
+const offSmall = () => { const to = smallFrom?.isConnected && smallFrom.getClientRects().length ? smallFrom : view.querySelector('a[href],button') || document.querySelector('#bar [aria-current]'); to?.focus({ preventScroll: true }); if (to && !nav.on.focus(to)) to.scrollIntoView({ block: 'nearest' }); return true; };
+const toSmall = () => { if (!tv || !small || document.querySelector('.overlay')) return false; if (document.activeElement !== small) { if (document.activeElement !== document.body) smallFrom = document.activeElement; small.focus({ preventScroll: true }); } return true; };
+addEventListener('nemo:mini', e => {
+  const was = small, had = tv && document.activeElement?.classList.contains('smallbtn'), lost = tv && was && !was.isConnected && document.activeElement === document.body; small = e.detail; document.documentElement.classList.toggle('mini-on', !!small); if (!tv) return;
+  if (here) { drawSide(); if (had) document.querySelector('.smallbtn,#side a')?.focus({ preventScroll: true }); }
+  if (small && !small.held) { small.held = true; const b = small; onHold(b, () => { if (b === small) smallMenu(b); }); }
+  if (small?.fresh) { small.fresh = false; toSmall(); }
+  if (lost) setTimeout(() => { if (document.activeElement === document.body && !document.querySelector('.overlay')) small ? small.focus({ preventScroll: true }) : offSmall(); }, 60); // se ha cerrado, o ha empezado el siguiente episodio
+});
+globalThis.__small = () => { if (small) { closeMenu(false); small?.big(); } };
+if (tv) {
+  const step = nav.on.step, edge = nav.on.edge;
+  nav.on.step = (key, el) => { if (!small || document.querySelector('.overlay')) return step(key, el); if (el === small) return offSmall(); const done = step(key, el); return done && key === 'ArrowDown' && document.activeElement === el ? toSmall() : done; };
+  nav.on.edge = (key, el) => edge(key, el) || (['ArrowRight', 'ArrowDown'].includes(key) && toSmall());
+}
+function smallBtn() { const b = h('button', { class: 'round wide smallbtn', 'aria-label': 'Volver al vídeo', title: 'Volver al vídeo', onclick: () => small?.big() }, icon('pip')); onHold(b, () => smallMenu(b)); return b; }
 function smallMenu(from) { const b = small, s = b?.remote.state(); if (b) openMenu(from, 'El vídeo en pequeño', b.getAttribute('aria-label'), [['Volver a pantalla completa', () => b.big()], [s.playing ? 'Pausar' : 'Reproducir', () => b.remote.cmd(s.playing ? 'pause' : 'play')], ['Más grande', () => b.size(1.25)], ['Más pequeño', () => b.size(.8)], ['Cerrar el vídeo', () => b.close()]]); }
 function drawTabs() {
   const now = href => href === '#/' + here.page ? 'page' : null;
@@ -1671,8 +1689,8 @@ function askExit() {
   if (!native?.exit) return false;
   exitAt = Date.now(); openMenu(document.activeElement, '¿Quieres salir de Nemo?', '', [['No', null], ['Sí, salir', () => native.exit()]]); popup.box.dataset.leave = '1'; return true;
 }
-globalThis.__back = () => { if (popup?.box.dataset.leave && Date.now() - exitAt < 1800) { exitAt = Date.now(); return true; } // pulsando sin parar, la pregunta se queda
-  const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return askExit(); if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return askExit(); };
+globalThis.__back = () => { const onSmall = tv && small && document.activeElement === small; if (onSmall) offSmall(); if (popup?.box.dataset.leave && Date.now() - exitAt < 1800) { exitAt = Date.now(); return true; } // pulsando sin parar, la pregunta se queda
+  const cp = document.querySelector('.castpop'); if (cp) { cp.back(); return true; } if (closeMenu() || backPlayer() || closeWho() || update.close()) return true; if (choosing) return askExit(); if (tv && scrollY > 150) { toTop(); return true; } if (location.hash.replace(/^#\/?/, '')) { history.length > 1 ? history.back() : go('#/'); return true; } return (!onSmall && toSmall()) || askExit(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeMenu() || closeWho() || update.close(); });
 
 // Muchas teles declaran 960 puntos de ancho; se dibuja sobre 1440 (o lo elegido) y se ajusta a la pantalla.

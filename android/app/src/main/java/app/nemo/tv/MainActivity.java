@@ -165,6 +165,12 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    /** Con un vídeo en pequeño, mantener Atrás lo vuelve a poner a pantalla completa. */
+    @Override public boolean onKeyLongPress(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_BACK && small) { js("window.__small && __small()"); return true; }
+        return super.onKeyLongPress(code, e);
+    }
+
     @Override public void onBackPressed() {
         web.evaluateJavascript("!!(window.__back && __back())", handled -> { if (!"true".equals(handled)) finish(); });
     }

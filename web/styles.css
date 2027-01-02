@@ -420,3 +420,4 @@ html:not(.tv) .menu>:first-child:not(.cont):not(:focus-visible){background:none}
 @media(max-width:900px){.mini-player{--gap:12px}.mini-player[data-c^=b]{bottom:calc(88px + env(safe-area-inset-bottom))}.mini-player[data-c^=t]{top:calc(12px + env(safe-area-inset-top))}}
 .tv .mini-player{cursor:default;--gap:34px}.tv .mini-player .round,.tv .mini-player .mgrip{display:none}.tv .mini-player.over{padding-top:0}.nogap .mbar>*+*{margin-left:2px}
 .mini-player.tiny .mbar [title^=Volver].round{display:none}
+.mtip{display:none}.tv .mini-player:focus{outline:none;box-shadow:0 0 0 4px var(--brass),0 18px 54px #000d}.tv .mini-player:focus .mname small{display:none}.tv .mini-player:focus .mname .mtip{display:block;color:var(--brass)}
