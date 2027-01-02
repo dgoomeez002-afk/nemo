@@ -599,7 +599,9 @@ async function personPage(mine, id) {
 }
 // De dónde sale la portada: tendencias, el Top 10, los favoritos o los catálogos elegidos.
 const heroFrom = () => !store.pref('home.hero', true) ? 'off' : store.pref('hero.src', 'auto');
+const warmHero = new Map();
 function heroLoad(type) {
+  if (type && warmHero.has(type)) { const p = warmHero.get(type); warmHero.delete(type); return () => p; }
   const src = type ? 'auto' : heroFrom(), full = l => Promise.all(l.map(t => t.overview && t.background ? t : tmdb.meta(t.type, t.id).then(m => m || t, () => t)));
   if (src === 'top' && !store.kid()) return () => tmdb.top10();
   if (src === 'lista') return async () => { const l = store.myList().slice(0, 6); return l.length ? full(l) : tmdb.trending(type); };
@@ -622,7 +624,7 @@ function browse(mine, type) {
   };
   const beside = !type && heroOn && innerWidth > 900 && shows('worlds') && store.pref('hero.side', '') === 'universos' ? worldShelf(mine) : null; if (beside) { make.worlds = () => null; whole(beside); }
   const sagaChip = type === 'movie' && on && !kid ? [h('a', { href: '#/sagas' }, 'Sagas')] : [], tools = on && !kid && h('div', { class: 'tools' }, shuffleBtn(), offBtn());
-  const body = type ? [on && !tv && cats(type, tmdb.genres(type), sagaChip), tools, ...(on ? kid ? tmdb.rows(type) : tmdb.varied(type) : []).map(([n, f]) => lazyShelf(n, f, mine)).flatMap((s, i) => i === 1 && sagaChip.length ? [s, sagaShelf()] : [s]), ...(kid ? [] : ext.rows(type).map(addonRow)), on && tv && cats(type, tmdb.genres(type), sagaChip), on && !kid && endless(mine, type)] : homeRows().filter(([id]) => shows(id)).map(([id]) => make[id]());
+  const body = type ? [on && !tv && cats(type, tmdb.genres(type), sagaChip), tools, ...(on ? kid ? tmdb.rows(type) : rowsFor(type) : []).map(([n, f]) => lazyShelf(n, f, mine)).flatMap((s, i) => i === 1 && sagaChip.length ? [s, sagaShelf()] : [s]), ...(kid ? [] : ext.rows(type).map(addonRow)), on && tv && cats(type, tmdb.genres(type), sagaChip), on && !kid && endless(mine, type)] : homeRows().filter(([id]) => shows(id)).map(([id]) => make[id]());
   const rows = body.flat().filter(Boolean);
   view.classList.add('rows');
   view.replaceChildren(...[
@@ -768,14 +770,19 @@ function parts(m, mine, wide) {
   return ordered(PARTS, 'page.order').filter(([id]) => store.pref('page.' + id, true)).map(([id, name]) => { const x = make[id](); if (!x) return null; const [n, el] = Array.isArray(x) ? x : [name.replace(/ \(.*/, ''), x]; return { id, name: id === 'saga' ? 'Colección' : n, el: h('section', { class: 'part' }, h('h2', {}, n), el) }; }).filter(Boolean);
 }
 async function detail(mine, type, id, vid) {
-  view.replaceChildren(busy('Cargando…'));
+  // Con lo que ya se sabe de la carátula la ficha sale al momento; lo demás se completa al llegar.
+  const t0 = !store.kid() && tapped && Date.now() - tapped.at < 2500 && tapped.item.id === id && tapped.item.type === type ? tapped.item : null, bare = () => document.documentElement.classList.remove('ficha');
+  if (t0?.poster) {
+    if (tv || matchMedia('(min-width:901px)').matches) document.documentElement.classList.add('ficha'); sheet2(t0.background, store.pref('bg.page', 'normal'));
+    view.replaceChildren(h('article', { class: 'detail' }, image(t0.background, 'back'), h('div', { class: 'duo' }, h('div', { class: 'side' }, h('div', { class: 'cover' }, image(t0.poster)), h('div', { class: 'title' }, h('h1', {}, t0.title), facts(store.pref('page.rate', true) ? t0 : { ...t0, rating: '' })), h('div', { class: 'about' }, h('p', { class: 'plot' }, t0.overview || ''))), h('div', { class: 'stack' }, busy('Cargando…')))));
+  } else view.replaceChildren(busy('Cargando…'));
   let m = null;
   if (store.secret('tmdb') && (/^tt\d/.test(id) || id.startsWith('tmdb:'))) m = await tmdb.meta(type, id).catch(e => { if (!ext.addons().length) throw e; return null; });
   if (!m && !store.kid()) m = await ext.meta(type, id);
   if (mine !== turn) return;
-  if (store.kid() && !(m && await tmdb.allowed({ type, id: m.id }))) { if (mine === turn) view.replaceChildren(note('No disponible en este perfil', 'Este título no es para la edad del perfil, o no se sabe para qué edad es.', link('#/', 'Volver al inicio', 'main'))); return; }
+  if (store.kid() && !(m && await tmdb.allowed({ type, id: m.id }))) { if (mine === turn) { bare(); view.replaceChildren(note('No disponible en este perfil', 'Este título no es para la edad del perfil, o no se sabe para qué edad es.', link('#/', 'Volver al inicio', 'main'))); } return; }
   if (mine !== turn) return;
-  if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
+  if (!m) bare(); if (!m) return view.replaceChildren(note('No hay ficha de este título', 'Ni TMDB ni tus addons tienen sus datos.', link('#/', 'Volver al inicio')));
   const saved = plain({ ...m, type, id });
   const body = h('div', { class: 'stack' }), last = m.seasons ? store.lastOf(id) : null, p = m.seasons ? last : store.progress(m.streamId), half = p && !p.done && !vid ? p : null;
   const fav = h('button', { onclick: () => mark(setFav(saved)) }), mark = on => fav.replaceChildren(icon(on ? 'hearted' : 'heart'), on ? 'Quitar de favoritos' : 'Añadir a favoritos'); mark(store.inList(id));
@@ -1642,13 +1649,32 @@ function settings(mine, part) {
 // Cada pantalla visitada se guarda tal cual para volver a ella con Atrás en el mismo punto.
 history.scrollRestoration = 'manual';
 const kept = new Map(); let here = null, serial = 0;
+// Las pestañas del menú se guardan aparte: al volver a una sale como estaba, al instante, sin pedir nada. A la media hora se rehace.
+const TABS = ['', 'series', 'peliculas', 'buscar', 'alldebrid'], tabbed2 = new Map(), TAB_LIFE = 1800000; kept.clear = () => { tabbed2.clear(); ready.clear(); warmHero.clear(); Map.prototype.clear.call(kept); };
+const listKey = () => JSON.stringify([store.myList().map(t => t.id), store.laterList().map(t => t.id), store.sagas().map(x => [x.id, x.fav, x.late])]);
+// Películas y Series cambian sus filas en cada visita nueva: se eligen antes y se adelantan las dos primeras, para que al entrar ya estén.
+const ready = new Map();
+function rowsFor(type) {
+  const l = ready.get(type) || tmdb.varied(type).map(([n, f]) => { let first = null; const g = p => { if (p === 1 && first) { const x = first; first = null; return x; } return f(p); }; g.warm = () => { first = f(1); first.catch(() => { first = null; }); return first; }; return [n, g]; }); ready.delete(type); return l;
+}
+function getReady() {
+  if (!here || here.page !== '' || document.hidden || store.kid() || !store.secret('tmdb') || navigator.connection?.saveData || document.querySelector('.player')) return;
+  for (const type of ['series', 'movie']) { if (ready.has(type) || tabbed2.has(type === 'movie' ? 'peliculas' : 'series')) continue; const l = rowsFor(type); ready.set(type, l); const top = heroLoad(type)(); warmHero.set(type, top); top.catch(() => warmHero.delete(type)); for (const [, g] of l.slice(0, 2)) g.warm().then(x => { for (const t of x.slice(0, 4)) { const src = tall() ? t.poster : t.thumb; if (src) new Image().src = src; } }, () => {}); }
+}
+// Al apoyar el dedo en una carátula ya se va pidiendo su ficha; si era para deslizar, no.
+let tapped = null, wish = 0; const early = c => { const t = c?.item; if (t && /^tmdb:\d/.test(t.id || '') && ['movie', 'series'].includes(t.type) && store.secret('tmdb')) tmdb.meta(t.type, t.id).catch(() => {}); };
+const later2 = (c, ms) => { clearTimeout(wish); if (c?.item) wish = setTimeout(() => early(c), ms); }, drop2 = () => clearTimeout(wish);
+addEventListener('pointerdown', e => later2(e.target.closest?.('.card'), 70), { passive: true }); addEventListener('pointercancel', drop2, { passive: true });
+if (tv) addEventListener('focusin', e => later2(e.target.closest?.('.card'), 600)); else addEventListener('pointerover', e => { if (e.pointerType === 'mouse') later2(e.target.closest?.('.card'), 140); }, { passive: true });
+addEventListener('click', e => { const c = e.target.closest?.('.card'); tapped = c?.item ? { item: c.item, at: Date.now() } : null; if (c) { drop2(); early(c); } }, true);
 const plays = store.stamp;
 function leave() {
   if (!here) return;
   const p = here.page; let el = document.activeElement; if (!view.contains(el)) el = here.touched?.isConnected ? here.touched : null;
   if (!['', 'series', 'peliculas', 'genero', 'universo', 'sagas', 'saga', 'fila', 'persona', 'quevemos', 'buscar', 'alldebrid', 't'].includes(p)) return;
-  kept.set(here.n, { hash: here.hash, page: p, mine: turn, el, y: scrollY, nodes: [...view.childNodes], rows: view.matches('.rows'), ficha: document.documentElement.classList.contains('ficha'),
-    paper: here.paper, slid: [...view.querySelectorAll('.row,.opts,.eps,.chips,.cats')].map(e => [e, e.scrollLeft, e.scrollTop]), seen: plays() });
+  const snap = { at: here.at || Date.now(), lists: here.lists, hash: here.hash, page: p, mine: turn, el, y: scrollY, nodes: [...view.childNodes], rows: view.matches('.rows'), ficha: document.documentElement.classList.contains('ficha'),
+    paper: here.paper, slid: [...view.querySelectorAll('.row,.opts,.eps,.chips,.cats')].map(e => [e, e.scrollLeft, e.scrollTop]), seen: plays() };
+  kept.set(here.n, snap); if (TABS.includes(p) && (here.hash || '#/') === '#/' + p && !view.querySelector(':scope>.note')) tabbed2.set(p, snap);
   if (kept.size > 8) kept.delete(kept.keys().next().value);
 }
 view.addEventListener('click', e => { if (here) here.touched = e.target.closest('a,button'); }, true);
@@ -1659,14 +1685,16 @@ function reshelf(el) {
   if (key) el = [...fresh?.querySelectorAll('.card') || []].find(c => c.item.key === key) || fresh?.querySelector('.card') || null;
   return el;
 }
-function comeBack(k) {
+function comeBack(k, tab) {
+  here.at = k.at; here.lists = k.lists;
   turn = k.mine; view.classList.toggle('rows', k.rows); document.documentElement.classList.toggle('ficha', k.ficha);
-  view.replaceChildren(...k.nodes); remark(); view.querySelectorAll('.film .yt').forEach(f => f.remove()); if (k.paper) sheet2(...k.paper); else paper('');
+  view.replaceChildren(...k.nodes); remark(); for (const b of view.querySelectorAll('.optsave')) b.paint?.(); view.querySelectorAll('.film .yt').forEach(f => f.remove()); if (k.paper) sheet2(...k.paper); else paper('');
   let el = k.el;
   if (k.rows && k.seen !== plays()) el = reshelf(el);
   view.querySelectorAll('.shelf').forEach(s => { if (s.load && s.querySelector('.busy')) near.observe(s); });
   k.slid.forEach(([e, x, y]) => { e.scrollLeft = x; e.scrollTop = y; });
-  scrollTo(0, k.y); view.querySelector('.hero')?.wake?.();
+  scrollTo(0, tab && tv ? 0 : k.y); view.querySelector('.hero')?.wake?.();
+  if (tab) { if (tv && !document.querySelector('#bar').contains(document.activeElement)) ((k.page === '' && view.querySelector('.hero .actions>*')) || document.querySelector('#bar [aria-current]'))?.focus({ preventScroll: true }); return; }
   if (el?.isConnected) { el.focus({ preventScroll: true }); if (tv && k.rows) nav.on.focus(el); }
 }
 // Perfil infantil con límite: cuánto vídeo le queda hoy, siempre a la vista junto a su dibujo.
@@ -1711,21 +1739,23 @@ function drawTabs() {
   document.getElementById('nav').replaceChildren(h('a', { class: 'round wide', href: '#/buscar', 'aria-label': 'Buscar', 'aria-current': now('#/buscar') }, icon('search')),
     h('div', { class: 'tabs' }, tabs.filter(([href]) => !['#/alldebrid', '#/descargas'].includes(href) || (!store.kid() && store.pref('tab.' + href.slice(2), true))).map(([href, t, c, i, pic]) => h('a', { href, class: href === '#/descargas' ? 'downlink' + (downs.some(x => x.state === 'baja') ? ' busy' : '') : c, title: i ? null : t, 'aria-label': i ? t : null, 'aria-current': now(href) }, i ? icon(i) : [h('span', { class: 'tpic' }, icon(pic)), h('span', { class: 'tname' }, t)]))));
 }
+let readyT = 0;
 function route() {
   closePlayer(); closeMenu(false); native?.setupStop?.(); if (pairing?.line) { pairing.line.stop(); pairing = null; } leave(); clearSpot(); clearTimeout(heroTimer); view.classList.remove('rows'); document.documentElement.classList.remove('ficha');
   const [p = '', ...r] = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   const known = history.state?.n, n = known ?? ++serial, back = known != null && here && known < here.n; serial = Math.max(serial, n);
   if (known == null) { history.replaceState({ n }, ''); for (const k of kept.keys()) if (k > n) kept.delete(k); }
-  here = { n, page: p, hash: location.hash };
+  here = { n, page: p, hash: location.hash, at: Date.now(), lists: listKey() };
   const mine = turn = ++unique, saved = back ? kept.get(n) : null;
   drawTabs();
   drawSide(); if (['', 't'].includes(p)) sync2.soon();
   if (saved && saved.hash === location.hash && (p !== 't' || saved.seen === plays())) return comeBack(saved);
+  const tab = !back && TABS.includes(p) && !r.length && tabbed2.get(p); if (tab && Date.now() - tab.at < (p === 'alldebrid' ? 120000 : TAB_LIFE) && (p !== '' || tab.lists === listKey())) return comeBack(tab, true);
   if (!['', 't', 'series', 'peliculas'].includes(p)) paper('');
-  scrollTo(0, 0);
+  scrollTo(0, 0); if (p === '') { clearTimeout(readyT); readyT = setTimeout(getReady, 2500); }
   if (tv && p !== 't' && p !== '' && !document.querySelector('#bar').contains(document.activeElement)) document.querySelector('#bar [aria-current]')?.focus({ preventScroll: true });
   const run = { '': home, series: m => browse(m, 'series'), peliculas: m => browse(m, 'movie'), genero: genrePage, persona: personPage, quevemos: m => { history.replaceState(history.state, '', '#/buscar'); here.page = 'buscar'; here.hash = '#/buscar'; drawTabs(); return search(m); }, universo: worldPage, sagas: sagasPage, saga: sagaPage, fila: rowPage, descargas: downPage, buscar: search, lista: list, t: detail, alldebrid: debrid, ajustes: settings, movil: phone, copia: receive, enviar: give, enlazar: linkPage }[store.kid() && ['alldebrid', 'descargas', 'movil', 'copia', 'enviar'].includes(p) ? '' : p] || home;
-  Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
+  Promise.resolve().then(() => run(mine, ...r)).catch(e => { if (mine === turn) document.documentElement.classList.remove('ficha'); if (mine === turn) view.replaceChildren(note('No se ha podido cargar', e.message, h('button', { class: 'main', onclick: route }, 'Reintentar'), link('#/', 'Inicio'))); });
 }
 // Al girar una tablet o cambiar el ancho de la ventana se pasa de un diseño a otro: la página se vuelve a dibujar. Con algo abierto o escribiendo, espera.
 if (!tv) {
