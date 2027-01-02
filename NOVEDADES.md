@@ -1,5 +1,5 @@
-Novedades
-- Favoritos: con «Ordenar» eliges qué va primero, si películas, series, sagas o actores. Vale también para Ver más tarde y se guarda en todos tus aparatos.
-
-Arreglos
-- Más protección para tus favoritos: si la lista se vacía en Trakt, Nemo la vuelve a llenar en vez de borrarlos.
+Mejoras
+- Móvil: diseño nuevo. Carátulas más juntas y sin texto debajo, más títulos en pantalla, cabecera fina y menú flotante.
+- Móvil: en la ficha, «Seguir viendo» es un botón grande y los demás van en una fila de iconos.
+- Móvil: búsqueda, Favoritos y géneros enseñan tres carátulas por fila.
+- Las filas de los addons tienen nombres más cortos.
