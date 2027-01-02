@@ -162,5 +162,5 @@ test('listas entre aparatos', () => {
   assert.deepEqual(merge([], ['a', 'b'], ['b', 'c']), { push: ['a'], drop: [], take: ['c'], lose: [] }); // la primera vez se juntan
   assert.deepEqual(merge(['a', 'b'], ['a'], ['a', 'b']), { push: [], drop: ['b'], take: [], lose: [] }); // quitado aquí
   assert.deepEqual(merge(['a', 'b'], ['a', 'b'], ['a']), { push: [], drop: [], take: [], lose: ['b'] }); // quitado en el otro
-  const k = ['saga|10', 'saga|404609', 'off|anime', 'off|terror', 'movie|tmdb:1']; assert.deepEqual(parseNote(writeNote(k)).sort(), ['off|anime', 'off|terror', 'saga|10', 'saga|404609']); assert.deepEqual(parseNote(''), []);
+  const k = ['saga|10', 'saga|404609', 'off|anime', 'off|terror', 'orden|movie-saga-series-person', 'movie|tmdb:1']; assert.deepEqual(parseNote(writeNote(k)).sort(), ['off|anime', 'off|terror', 'orden|movie-saga-series-person', 'saga|10', 'saga|404609']); assert.deepEqual(parseNote(''), []);
 });

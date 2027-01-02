@@ -5,20 +5,20 @@ import { byId, saga, face, KINDS } from './tmdb.js';
 
 const NAMES = { fav: 'Nemo · Favoritos', late: 'Nemo · Ver más tarde', nope: 'Nemo · No me interesa' };
 const pause = ms => new Promise(r => setTimeout(r, ms)), fine = s => s >= 200 && s < 300;
-// Las sagas y los géneros no caben como elementos de una lista de Trakt: van escritos en su descripción.
-export const write = keys => { const of = k => keys.filter(x => x.startsWith(k + '|')).map(x => x.slice(k.length + 1)).sort().join(', '), s = of('saga'), o = of('off'); return 'La usa Nemo para que todo salga igual en tus aparatos.' + (s ? ` Sagas: ${s}.` : '') + (o ? ` Sin: ${o}.` : ''); };
-export const parse = t => { const of = (re, k) => (re.exec(t || '')?.[1] || '').split(',').map(x => x.trim()).filter(Boolean).map(x => k + '|' + x); return [...of(/Sagas: ([\d, ]+)/, 'saga'), ...of(/Sin: ([a-z, ]+)/, 'off')]; };
+// Las sagas, los géneros y el orden de los apartados no caben como elementos de una lista de Trakt: van escritos en su descripción.
+export const write = keys => { const of = k => keys.filter(x => x.startsWith(k + '|')).map(x => x.slice(k.length + 1)).sort().join(', '), s = of('saga'), o = of('off'), n = of('orden'); return 'La usa Nemo para que todo salga igual en tus aparatos.' + (s ? ` Sagas: ${s}.` : '') + (o ? ` Sin: ${o}.` : '') + (n ? ` Orden: ${n}.` : ''); };
+export const parse = t => { const of = (re, k) => (re.exec(t || '')?.[1] || '').split(',').map(x => x.trim()).filter(Boolean).map(x => k + '|' + x); return [...of(/Sagas: ([\d, ]+)/, 'saga'), ...of(/Sin: ([a-z, ]+)/, 'off'), ...of(/Orden: ([a-z-]+)/, 'orden')]; };
 // Se compara con lo que había la última vez: así se distingue lo añadido en un lado de lo quitado en el otro.
 export function merge(base, local, remote) {
   const b = new Set(base), l = new Set(local), r = new Set(remote);
   return { push: local.filter(k => !b.has(k) && !r.has(k)), drop: base.filter(k => !l.has(k) && r.has(k)), take: remote.filter(k => !b.has(k) && !l.has(k)), lose: base.filter(k => !r.has(k) && l.has(k)) };
 }
 const mine = {
-  fav: () => [...store.myList().map(x => x.type + '|' + x.id), ...store.people().map(x => 'person|' + x.id), ...store.sagas().filter(x => x.fav).map(x => 'saga|' + x.id), ...KINDS.filter(([k]) => store.pref('off.' + k, false)).map(([k]) => 'off|' + k)],
+  fav: () => [...store.myList().map(x => x.type + '|' + x.id), ...store.people().map(x => 'person|' + x.id), ...store.sagas().filter(x => x.fav).map(x => 'saga|' + x.id), ...KINDS.filter(([k]) => store.pref('off.' + k, false)).map(([k]) => 'off|' + k), ...(store.pref('favs.order', '') ? ['orden|' + store.pref('favs.order', '').replace(/,/g, '-')] : [])],
   late: () => [...store.laterList().map(x => x.type + '|' + x.id), ...store.sagas().filter(x => x.late).map(x => 'saga|' + x.id)],
   nope: () => store.nopes().map(x => x.replace(/^(movie|series)/, '$1|')),
 };
-const real = k => /^(movie|series)\|(tmdb:\d+|tt\d+)$|^person\|\d+$/.test(k), noted = k => /^(saga|off)\|/.test(k);
+const real = k => /^(movie|series)\|(tmdb:\d+|tt\d+)$|^person\|\d+$/.test(k), noted = k => /^(saga|off|orden)\|/.test(k);
 function body(keys) {
   const o = { movies: [], shows: [], people: [] }; for (const k of keys) { const [type, id] = k.split('|'), ids = id.startsWith('tt') ? { imdb: id } : { tmdb: Number(id.replace('tmdb:', '')) }; o[{ movie: 'movies', series: 'shows', person: 'people' }[type]].push({ ids }); }
   return o;
@@ -46,14 +46,15 @@ export async function lists(state, alive) {
     const known = new Set([...now(), ...base]), names = new Map();
     const there = got.map(x => { const type = x.movie ? 'movie' : x.show ? 'series' : x.person ? 'person' : '', o = x.movie || x.show || x.person, n = o?.ids?.tmdb; if (!type || !n) return ''; const k = type + '|' + (type === 'person' ? n : 'tmdb:' + n), tt = type + '|' + o.ids.imdb, key = !known.has(k) && known.has(tt) ? tt : k; names.set(key, x.listed_at || ''); return key; }).filter(Boolean);
     const remote = [...there, ...parse(list.description)];
-    if (!remote.length && base.length > 2) base = []; // se ha vaciado de golpe: antes que borrar todo aquí, se vuelve a llenar
+    if (!there.length && base.filter(real).length > 2) base = base.filter(noted); // se ha vaciado de golpe: antes que borrar todo aquí, se vuelve a llenar
     const { push, drop, take, lose: lost } = merge(base, now(), remote), lose = list.item_count > got.length ? lost.filter(noted) : lost, have = new Set(remote); // si la lista ha llegado a medias, aquí no se quita nada
     for (let i = 0, l = push.filter(real); i < l.length; i += 100) { const part = l.slice(i, i + 100), a = await trakt.call(`/users/me/lists/${id}/items`, { auth: true, body: body(part) }); await pause(1100); if (a.status === 420) throw new Error('Tu cuenta gratuita de Trakt no admite más títulos en la lista.'); if (!fine(a.status)) throw new Error(trakt.why(a.status)); part.forEach(k => have.add(k)); }
     const out = drop.filter(real); if (out.length) { const a = await trakt.call(`/users/me/lists/${id}/items/remove`, { auth: true, body: body(out) }); await pause(1100); if (!fine(a.status)) throw new Error(trakt.why(a.status)); out.forEach(k => have.delete(k)); }
-    push.filter(noted).forEach(k => have.add(k)); drop.filter(noted).forEach(k => have.delete(k)); const text = write([...have]);
+    push.filter(noted).forEach(k => have.add(k)); drop.filter(noted).forEach(k => have.delete(k)); const turn = take.find(k => k.startsWith('orden|')); if (turn) for (const k of [...have]) if (k.startsWith('orden|') && k !== turn) have.delete(k); // solo puede haber un orden
+    const text = write([...have]);
     if (text !== list.description && (parse(text).join() !== parse(list.description).join())) { const a = await trakt.call('/users/me/lists/' + id, { auth: true, method: 'PUT', body: { description: text } }); await pause(1100); if (!fine(a.status)) throw new Error(trakt.why(a.status)); }
     // Lo que llega: primero se buscan sus datos, y después se guarda todo de una vez.
-    const order = [...take].sort((a, b) => (names.get(b) || '').localeCompare(names.get(a) || '')), data = await crowd(order, k => k.startsWith('off|') || where === 'nope' ? Promise.resolve(true) : fetched(k)); if (!alive()) return changed;
+    const order = [...take].sort((a, b) => (names.get(b) || '').localeCompare(names.get(a) || '')), data = await crowd(order, k => /^(off|orden)\|/.test(k) || where === 'nope' ? Promise.resolve(true) : fetched(k)); if (!alive()) return changed;
     store.applyLists(where, order.map((k, i) => [k, data[i]]).filter(x => x[1]), lose); if (order.some((k, i) => data[i]) || lose.length) changed = true;
     const here = new Set(now()); state[where] = { id, base: [...have].filter(k => here.has(k)) };
   }
