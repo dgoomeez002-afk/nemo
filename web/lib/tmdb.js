@@ -1,5 +1,5 @@
 import { json } from './http.js';
-import { secret, kid } from './store.js';
+import { secret, kid, pref } from './store.js';
 const img = (p, s) => p ? 'https://image.tmdb.org/t/p/' + s + p : null;
 
 export async function api(path, params = {}, key = secret('tmdb')) {
@@ -11,7 +11,9 @@ export async function api(path, params = {}, key = secret('tmdb')) {
   return data;
 }
 const score = n => n ? n.toFixed(1).replace('.', ',') : '';
-const item = (x, type) => ({ type: type || (x.media_type === 'tv' ? 'series' : x.media_type), id: 'tmdb:' + x.id, title: x.title || x.name, rating: score(x.vote_average),
+const genreIds = x => x.genre_ids || (x.genres || []).map(g => g.id);
+// kinds y anime: para quitar de las filas los géneros que no interesan.
+const item = (x, type) => ({ kinds: genreIds(x), anime: genreIds(x).includes(16) && x.original_language === 'ja', type: type || (x.media_type === 'tv' ? 'series' : x.media_type), id: 'tmdb:' + x.id, title: x.title || x.name, rating: score(x.vote_average),
   year: (x.release_date || x.first_air_date || '').slice(0, 4), poster: img(x.poster_path, 'w342'), background: img(x.backdrop_path, 'w1280'), thumb: img(x.backdrop_path, 'w500'), overview: x.overview, date: x.release_date || x.first_air_date || '' });
 // ---------- perfil infantil: solo pasa lo que tiene edad conocida y dentro del límite ----------
 const US = { G: 0, PG: 7, 'PG-13': 12, R: 17, 'NC-17': 18, 'TV-Y': 0, 'TV-Y7': 7, 'TV-Y7-FV': 7, 'TV-G': 0, 'TV-PG': 10, 'TV-14': 14, 'TV-MA': 18 };
@@ -34,8 +36,8 @@ export async function allowed(t) {
 }
 async function screen(items) { if (!kid()) return items; const ok = await Promise.all(items.map(allowed)); return items.filter((_, i) => ok[i]); }
 const list = async (path, type, params) => {
-  const full = (await api(path, params)).results || [], raw = full.filter(x => type || ['movie', 'tv'].includes(x.media_type)), out = await screen(raw.map(x => item(x, type)));
-  out.last = raw.length < 20; out.full = full; return out;
+  const d = await api(path, params), full = d.results || [], raw = full.filter(x => type || ['movie', 'tv'].includes(x.media_type)), out = await screen(raw.map(x => item(x, type)));
+  out.last = raw.length < 20; out.full = full; out.pages = Math.min(500, d.total_pages || 1); return out;
 };
 
 export const GENRES = {
@@ -51,6 +53,60 @@ export const ALL = {
   movie: [...GENRES.movie, [12, 'Aventura'], [80, 'Crimen'], [14, 'Fantasía'], [36, 'Historia'], [10402, 'Música'], [9648, 'Misterio'], [10749, 'Romance'], [10752, 'Bélica'], [37, 'Oeste'], [10770, 'Película de TV']],
   series: [...GENRES.series, [10751, 'Familia'], [10762, 'Infantil'], [10764, 'Reality'], [10768, 'Guerra y política'], [10766, 'Telenovela'], [10767, 'Entrevistas'], [37, 'Oeste']],
 };
+// ---------- géneros que no interesan ----------
+// Clave, nombre, números de TMDB y cómo los llaman los addons.
+export const KINDS = [['anime', 'Anime', [], /anime/i], ['anim', 'Animación', [16], /animaci|animation/i], ['terror', 'Terror', [27], /terror|horror/i], ['accion', 'Acción', [28, 10759], /^acci|^action/i], ['aventura', 'Aventura', [12], /aventura|adventure/i], ['comedia', 'Comedia', [35], /comedia|comedy/i], ['drama', 'Drama', [18], /^drama/i], ['romance', 'Romance', [10749], /romance|romántic/i],
+  ['suspense', 'Suspense', [53], /suspense|thriller/i], ['crimen', 'Crimen', [80], /crimen|crime/i], ['misterio', 'Misterio', [9648], /misterio|mystery/i], ['scifi', 'Ciencia ficción', [878, 10765], /ficci|sci-?fi|science/i], ['fantasia', 'Fantasía', [14], /fantas/i], ['infantil', 'Infantil y familia', [10751, 10762], /famil|infantil|kids/i], ['musica', 'Música', [10402], /m[uú]sic/i],
+  ['historia', 'Historia', [36], /histor/i], ['guerra', 'Guerra', [10752, 10768], /guerra|b[eé]lic|^war/i], ['oeste', 'Oeste', [37], /oeste|western/i], ['docu', 'Documentales', [99], /documenta/i], ['reality', 'Realities y concursos', [10764], /reality/i], ['novela', 'Telenovelas', [10766], /telenovela|soap/i], ['talk', 'Entrevistas', [10767], /talk|entrevista/i]];
+const off = () => KINDS.filter(([k]) => pref('off.' + k, false));
+// but: el género que se ha abierto a propósito no se quita de su propia página.
+export const wanted = (t, but) => { const o = off(); return !o.length || !o.some(([k, , ids, say]) => k === 'anime' ? t.anime || (t.kinds || []).some(g => typeof g === 'string' && say.test(g)) : (t.kinds || []).some(g => typeof g === 'string' ? say.test(g) : ids.includes(g) && g !== but)); };
+// Los géneros de un título que se pueden quitar, para ofrecerlos desde su menú.
+export const kindsOf = t => KINDS.filter(([k, , ids, say]) => k === 'anime' ? t.anime || (t.kinds || []).some(g => typeof g === 'string' && say.test(g)) : (t.kinds || []).some(g => typeof g === 'string' ? say.test(g) : ids.includes(g)));
+export const offNames = () => off().map(x => x[1]);
+const without = but => { const o = off(), ids = o.flatMap(x => x[2]).filter(g => String(g) !== String(but)); return { ...(ids.length ? { without_genres: ids.join(',') } : {}), ...(o.some(x => x[0] === 'anime') ? { without_keywords: 210024 } : {}) }; };
+
+// ---------- Películas y Series: filas que cambian en cada visita ----------
+export const mix = l => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// De una lista larga, páginas al azar entre las primeras, sin repetir. Cada vez trae unos 40 títulos barajados.
+function wander(ask, among) {
+  let order = null, cap = among;
+  const page = async n => { const l = await ask(n); if (l.pages < cap) cap = l.pages; return l; };
+  return async _ => { // recibe el número de página como las demás, pero elige ella
+    if (!order) order = mix([...Array(among)].map((_, i) => i + 1)); const out = []; let tries = 0;
+    while (out.length < 30 && order.length && tries++ < 5) { order = order.filter(n => n <= cap || cap === among); const two = order.splice(0, 2); const ls = await Promise.all(two.map(n => page(n).catch(e => { if (n === 1) throw e; return []; }))); out.push(...ls.flat()); if (!order.length && !out.length && cap < among) order = [...Array(cap)].map((_, i) => i + 1); order = order.filter(n => n <= cap); }
+    return Object.assign(mix(out), { end: !order.length });
+  };
+}
+const find = (type, more) => page => genre(type, more.with_genres || '', page, { ...without(more.with_genres), ...more });
+export function varied(type) {
+  const tv = type === 'series', y = new Date().getFullYear(), day = tv ? 'first_air_date' : 'primary_release_date', iso = d => d.toLocaleDateString('sv'), now = new Date(), ago = new Date(now - 200 * 86400000), dec = [1980, 1990, 2000, 2010][Math.floor(Math.random() * 4)];
+  const row = (name, more, among) => [name, wander(find(type, more), among)];
+  const kinds = mix(ALL[type].filter(([id]) => ![10770, 10767, 10766].includes(id) && !off().some(x => x[2].includes(id)))).map(([id, name]) => row(name, { with_genres: id, ...(Math.random() < .35 ? { sort_by: 'vote_count.desc' } : {}) }, 12));
+  const extra = mix([row(tv ? 'Series nuevas' : 'Estrenos recientes', { [day + '.gte']: iso(ago), [day + '.lte']: iso(now), 'vote_count.gte': 15 }, 6), row('Para descubrir', { 'vote_average.gte': 7, 'vote_count.gte': 150, 'vote_count.lte': 2500 }, 25),
+    row(`De los ${dec < 2000 ? String(dec).slice(2) : dec}`, { [day + '.gte']: dec + '-01-01', [day + '.lte']: (dec + 9) + '-12-31', 'vote_count.gte': 150 }, 15), row('Hechas en España', { with_origin_country: 'ES', 'vote_count.gte': 30 }, 12), tv ? row('Miniseries', { with_type: 2, 'vote_count.gte': 60 }, 12) : row('Cortas, de hora y media', { 'with_runtime.lte': 95, 'with_runtime.gte': 65, 'vote_count.gte': 300 }, 15)]);
+  const out = [row('Populares', {}, 5), row('Mejor valoradas', { sort_by: 'vote_average.desc', 'vote_count.gte': tv ? 400 : 1500 }, 12)]; kinds.forEach((k, i) => { if (i % 3 === 0 && extra.length) out.push(extra.pop()); out.push(k); }); return [...out, ...extra];
+}
+// El final de la página: todo mezclado, para seguir bajando.
+export const wall = type => wander(find(type, { 'vote_count.gte': 60 }), 80);
+
+// ---------- sagas ----------
+// Número en TMDB, nombre y cómo reconocerla. Si el número no es el suyo, se busca por el nombre.
+const SAGAS = [[10, 'Star Wars'], [1241, 'Harry Potter'], [119, 'El señor de los anillos', 'anillos|rings'], [121938, 'El hobbit', 'hobbit'], [645, 'James Bond', 'bond|007'], [9485, 'Fast & Furious', 'fast|todo gas'], [87359, 'Misión: Imposible', 'misi|mission'], [84, 'Indiana Jones'], [264, 'Regreso al futuro', 'futuro|future'], [2344, 'Matrix'], [328, 'Parque Jurásico', 'jur'], [10194, 'Toy Story'], [2150, 'Shrek'], [8354, 'Ice Age', 'ice age|hielo'], [295, 'Piratas del Caribe', 'pirat'], [131635, 'Los juegos del hambre', 'hambre|hunger'], [33514, 'Crepúsculo', 'crep|twilight'], [404609, 'John Wick'], [230, 'El padrino', 'padrino|godfather'], [528, 'Terminator'], [8091, 'Alien'], [1570, 'La jungla de cristal', 'jungla|die hard'], [1575, 'Rocky'], [553717, 'Creed'], [5039, 'Rambo'], [31562, 'Bourne'], [8650, 'Transformers'], [86311, 'Los Vengadores', 'vengador|avenger'], [131292, 'Iron Man'], [131295, 'Capitán América', 'capit|captain'], [131296, 'Thor'], [284433, 'Guardianes de la galaxia', 'guardi'], [263, 'El caballero oscuro', 'oscuro|dark knight'], [748, 'X-Men'], [556, 'Spider-Man', 'spider'], [448150, 'Deadpool'], [86066, 'Gru, mi villano favorito', 'gru|villano|despicable'], [77816, 'Kung Fu Panda'], [89137, 'Cómo entrenar a tu dragón', 'drag'], [87118, 'Cars'], [14740, 'Madagascar'], [386382, 'Frozen'], [137697, 'Buscando a Nemo', 'nemo'], [468222, 'Los Increíbles', 'incre'], [656, 'Saw'], [313086, 'Expediente Warren', 'warren|conjuring'], [2602, 'Scream'], [228446, 'Insidious'], [8581, 'Pesadilla en Elm Street', 'elm'], [91361, 'Halloween'], [173710, 'El planeta de los simios', 'simios|apes'], [304, "Ocean's Eleven", 'ocean'], [86055, 'Men in Black', 'men in black|hombres de negro'], [8945, 'Mad Max'], [135483, 'Venganza', 'venganza|taken'], [945, 'Arma letal', 'arma|lethal'], [9888, 'Solo en casa', 'casa|home alone'], [85943, 'Noche en el museo', 'museo|museum'], [2980, 'Cazafantasmas', 'cazafantasmas|ghostbusters'], [1733, 'La momia', 'momia|mummy'], [2806, 'American Pie'], [86119, 'Resacón en Las Vegas', 'resac|hangover'], [420, 'Las crónicas de Narnia', 'narnia'], [87096, 'Avatar'], [726871, 'Dune'], [722961, 'Puñales por la espalda', 'puñales|knives'], [1565, '28 días después', '28'], [17255, 'Resident Evil'], [256322, 'The Purge', 'purga|purge'], [295130, 'El corredor del laberinto', 'laberinto|maze'], [283579, 'Divergente', 'diverg'], [126125, 'Los mercenarios', 'mercenari|expendables'], [352789, 'The Equalizer', 'equalizer|protector'], [623911, 'Torrente']];
+const plainName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), isIt = (d, [, name, say]) => say ? new RegExp(say.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).test(plainName(d?.name)) : plainName(d?.name).includes(plainName(name));
+export const sagas = () => kid() ? [] : SAGAS.map(x => ({ id: x[0], name: x[1], row: x }));
+export const sagaTitle = n => String(n || '').replace(/\s*[-–:(]*\s*(la\s+)?(colecci[oó]n|collection|saga)\)?\s*$/i, '').trim();
+let sagaKept = null;
+// La imagen y el número bueno de cada saga se guardan un mes.
+export async function sagaCard(x) {
+  if (!sagaKept) try { sagaKept = JSON.parse(localStorage.getItem('nemo.sagacards')) || {}; } catch { sagaKept = {}; }
+  const old = sagaKept[x.id]; if (old && Date.now() - old.at < 30 * 86400000) return old;
+  let d = await api('/collection/' + x.id).catch(() => null); if (!isIt(d, x.row)) { const l = (await api('/search/collection', { query: x.name })).results || [], hit = l.find(c => isIt(c, x.row) && c.backdrop_path) || l.find(c => isIt(c, x.row)); d = hit ? await api('/collection/' + hit.id) : null; }
+  const v = d ? { at: Date.now(), id: d.id, n: (d.parts || []).length, thumb: img(d.backdrop_path || d.poster_path, 'w500'), background: img(d.backdrop_path, 'w1280'), overview: d.overview || '' } : { at: Date.now(), id: 0 };
+  sagaKept[x.id] = v; try { localStorage.setItem('nemo.sagacards', JSON.stringify(sagaKept)); } catch { /* sin sitio */ } return v;
+}
+export const findSagas = async q => ((await api('/search/collection', { query: q })).results || []).filter(c => c.backdrop_path || c.poster_path).map(c => ({ id: c.id, name: sagaTitle(c.name), thumb: img(c.backdrop_path || c.poster_path, 'w500'), background: img(c.backdrop_path, 'w1280'), overview: c.overview || '' }));
+export async function saga(id) { const d = await api('/collection/' + Number(id)); return { id: d.id, thumb: img(d.backdrop_path || d.poster_path, 'w500'), name: sagaTitle(d.name), overview: d.overview || '', background: img(d.backdrop_path, 'w1280'), movies: await screen((d.parts || []).sort((a, b) => (a.release_date || '9').localeCompare(b.release_date || '9')).map(x => item(x, 'movie'))) }; }
 export const trending = (type, page = 1, span = 'week') => kid() ? genre(type || 'movie', type === 'series' ? 10762 : 10751, page) : list(`/trending/${type === 'series' ? 'tv' : type === 'movie' ? 'movie' : 'all'}/${span}`, type, { page });
 export const top10 = async () => (await trending('', 1, 'day')).slice(0, 10);
 export const similar = (t, page = 1) => list(`/${t.type === 'series' ? 'tv' : 'movie'}/${t.id.slice(5)}/recommendations`, t.type, { page });
@@ -190,7 +246,7 @@ async function load(type, id) {
     runtime: tv ? (real ? `${real} temporada${real > 1 ? 's' : ''}` : '') : time(d.runtime), logo: logo ? img(logo.file_path, 'w500') : null, trailer: clip?.key || null, imdb: d.external_ids?.imdb_id || '', people, clips: [clip, ...(d.videos?.results || []).filter(v => v.site === 'YouTube' && v !== clip && ['Trailer', 'Teaser', 'Clip', 'Featurette', 'Behind the Scenes'].includes(v.type))].filter(Boolean).slice(0, 12).map(v => ({ key: v.key, name: v.name, type: v.type })),
     studios: [...(d.networks || []), ...(d.production_companies || [])].slice(0, 10).map(c => ({ name: c.name, logo: img(c.logo_path, 'w185') })),
     details: [['Título original', d.original_title || d.original_name], ['Estado', { Released: 'Estrenada', Ended: 'Terminada', 'Returning Series': 'En emisión', 'In Production': 'En producción', 'Post Production': 'En posproducción', Planned: 'Prevista', Canceled: 'Cancelada', Cancelled: 'Cancelada' }[d.status] || ''], [tv ? 'Primera emisión' : 'Estreno', day(tv ? d.first_air_date : d.release_date)], ['Último episodio', tv ? day(d.last_air_date) : ''], ['Duración', tv ? '' : time(d.runtime)], ['Temporadas', tv ? String(real || '') : ''], ['Episodios', tv ? String(d.number_of_episodes || '') : ''], ['Idioma original', lang(d.original_language)], ['Países', (d.production_countries || []).map(c => { try { return new Intl.DisplayNames('es', { type: 'region' }).of(c.iso_3166_1); } catch { return c.name; } }).join(', ')], ['Categorías', d.genres.map(g => g.name).join(', ')], ['Nota de TMDB', d.vote_count ? `${score(d.vote_average)} (${d.vote_count.toLocaleString('es-ES')} votos)` : '']].filter(([, v]) => v),
-    saga: saga ? { name: saga.name, load: async () => screen(((await api('/collection/' + saga.id)).parts || []).sort((a, b) => (a.release_date || '9').localeCompare(b.release_date || '9')).map(x => item(x, 'movie'))) } : null,
+    saga: saga ? { id: saga.id, name: saga.name, load: async () => screen(((await api('/collection/' + saga.id)).parts || []).sort((a, b) => (a.release_date || '9').localeCompare(b.release_date || '9')).map(x => item(x, 'movie'))) } : null,
     cast: (d.credits?.cast || []).slice(0, 4).map(c => c.name), by: tv ? (d.created_by || []).map(c => c.name).slice(0, 2) : (d.credits?.crew || []).filter(c => c.job === 'Director').map(c => c.name).slice(0, 2),
     similar: await screen((d.recommendations?.results || []).slice(0, kid() ? 12 : 40).map(x => item(x, type))),
     seasons: seasons && seasons.map(s => ({ n: s.season_number, name: s.name, count: s.episode_count })).sort((a, b) => (a.n || 999) - (b.n || 999)),

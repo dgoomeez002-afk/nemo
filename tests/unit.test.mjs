@@ -137,3 +137,23 @@ test('buscar actores', async () => {
   r = tmdb.cast([M(1, 'Matrix'), P(5, 'Keanu Reeves')], 'matrix'); assert.equal(r.people.length, 0);
   r = tmdb.cast([M(1, 'X'), P(6, 'Mario Casas', { profile_path: null })], 'Mario  Casas'); assert.equal(r.star, 6);
 });
+globalThis.localStorage = globalThis.localStorage || { getItem: () => null, setItem() {}, removeItem() {} };
+const { plan, pctOf, bodyOf, seenBody } = await import('../web/lib/sync.js');
+test('lo que se envía a Trakt', () => {
+  assert.equal(pctOf({ pos: 30, dur: 120 }), 25); assert.equal(pctOf({ pos: 85, dur: 100 }), 79.5); assert.equal(pctOf({ pos: 96, dur: 100, done: true }), 100);
+  assert.deepEqual(bodyOf({ type: 'movie', id: 'tmdb:5', key: 'tt9' }), { movie: { ids: { tmdb: 5 } } });
+  assert.deepEqual(bodyOf({ type: 'series', id: 'tmdb:5', key: 'tt9:2:3' }), { show: { ids: { tmdb: 5 } }, episode: { season: 2, number: 3 } });
+  assert.equal(bodyOf({ adLink: 'x', key: 'ad:x' }), null);
+  assert.deepEqual(seenBody('series', 'tmdb:5', ['tt9:1:1', 'tt9:1:2', 'tt9:2:1']), { shows: [{ ids: { tmdb: 5 }, seasons: [{ number: 1, episodes: [{ number: 1 }, { number: 2 }] }, { number: 2, episodes: [{ number: 1 }] }] }] });
+});
+test('qué se trae de Trakt', () => {
+  const now = 1e12, iso = ms => new Date(ms).toISOString(), film = (n, progress, at) => ({ type: 'movie', progress, paused_at: iso(at), movie: { ids: { tmdb: n }, runtime: 100 } });
+  const x = (n, pos, at, o) => ({ type: 'movie', id: 'tmdb:' + n, key: 'tt' + n, pos, dur: 100, at, ...o });
+  assert.equal(plan([film(1, 40, now)], [x(1, 20, now - 9e6)], { now }).take[0].pct, 40); // más reciente en Trakt
+  assert.equal(plan([film(1, 40, now - 9e6)], [x(1, 60, now)], { now }).take.length, 0); // más reciente aquí
+  assert.equal(plan([film(1, 40, now)], [x(1, 40.2, now - 9000)], { now }).take.length, 0); // lo enviado desde aquí
+  assert.equal(plan([film(1, 79.5, now)], [x(1, 90, now - 9000)], { now }).take.length, 0);
+  assert.equal(plan([film(2, 40, now - 5000)], [], { now, watched: new Map([['movietmdb:2', now]]) }).take.length, 0); // terminada después
+  assert.deepEqual(plan([], [x(3, 50, now - 9e6, { tr: 1 }), x(4, 50, now - 9e6), x(5, 50, now - 1000, { tr: 1 })], { now }).hide, ['tt3']);
+  assert.deepEqual(plan([], [x(3, 50, now - 9e6, { tr: 1 })], { now, full: false }).hide, []);
+});

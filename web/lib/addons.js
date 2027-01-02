@@ -35,11 +35,11 @@ export function path(resource, type, id, extra) {
 const get = async (a, ...p) => { const { status, text } = await http(base(a.url) + path(...p)); let data; try { data = JSON.parse(text); } catch { if (status < 400) throw new Error('Respuesta no válida.'); } if (status === 429) throw new Error('pide esperar unos minutos, ha recibido demasiadas consultas.'); if (status >= 400) throw new Error('Error ' + status); return data; };
 
 const extras = c => (c.extra || []).concat((c.extraSupported || []).map(name => ({ name, isRequired: (c.extraRequired || []).includes(name) })));
-const item = m => ({ type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
+const item = m => ({ kinds: Array.isArray(m.genres) ? m.genres.filter(g => typeof g === 'string') : [], type: m.type, id: m.id, title: m.name, year: String(m.releaseInfo || m.year || '').slice(0, 4), poster: m.poster, background: m.background, overview: m.description });
 const KIND = { movie: 'Películas', series: 'Series', channel: 'Canales', tv: 'Televisión' };
 // Cada fila: nombre, cómo pedir una página, clave para elegirla en Ajustes y tipo.
 const row = (test, extra, type) => addons().flatMap(a => a.manifest.catalogs.filter(c => (!type || c.type === type) && test(extras(c))).map(c =>
-  [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async (page = 1) => {
+  [c.name ? `${c.name} · ${a.manifest.name}` : a.manifest.name, async page => { page = page || 1;
     if (page > 1 && !extras(c).some(e => e.name === 'skip')) return [];
     const ex = page > 1 ? { ...extra, skip: (page - 1) * 100 } : extra; return ((await get(a, 'catalog', c.type, c.id, ex)).metas || []).map(item);
   }, `${a.manifest.id}/${c.type}/${c.id}`, KIND[c.type] || c.type]));
