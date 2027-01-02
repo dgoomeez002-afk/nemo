@@ -424,3 +424,4 @@ html:not(.tv) .menu>:first-child:not(.cont):not(:focus-visible){background:none}
 .mtip{display:none}.tv .mini-player:focus{outline:none;box-shadow:0 0 0 4px var(--brass),0 18px 54px #000d}.tv .mini-player:focus .mname small{display:none}.tv .mini-player:focus .mname .mtip{display:block;color:var(--brass)}
 /* En el iPhone el fondo difuminado de la cabecera se pintaba encima del logotipo y lo dejaba borroso: el contenido va en su propia capa, por delante. */
 html:not(.tv) #bar:before{z-index:0}html:not(.tv) #bar>.brand,html:not(.tv) #bar>#side{position:relative;z-index:1}
+.downbox{gap:16px}.downsum{margin:0;font-weight:650}.downbox .downwhere{margin:0}.panel .dlrow{background:var(--raise)}

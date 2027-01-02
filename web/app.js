@@ -1043,47 +1043,77 @@ async function playFile(f) {
     start({ url: u.url, title: f.name, quality: quality({ name: f.name }).res, key: 'ad:' + f.link, info: { title: f.name, adLink: f.link }, streams: u.streams, convert: s => ad.converted(u.id, s) });
   } catch (e) { toast(e.message); } finally { opening = false; }
 }
-// ---------- descargas en el programa de PC ----------
-// El programa guarda los archivos de tu AllDebrid en una carpeta y avisa de cómo van. downs: la última lista que ha mandado.
-let downs = [], downSeen = null; const canSave = () => !!native?.down && !store.kid(), downOf = link => downs.find(x => x.link === link);
-const pctOfDown = x => x.size ? Math.floor(x.done / x.size * 100) : 0;
+// ---------- descargas ----------
+// En el PC y el Mac las hace el programa, que avisa de cómo van; en Android, el gestor de descargas del sistema, al que se le pregunta.
+// En el iPhone las guarda VLC y no cuenta cómo van: aquí solo queda lo que se le ha mandado. downs: la última lista.
+const dn = async (what, v) => native.load ? JSON.parse(native.down(what, JSON.stringify(v ?? null))) : native.down(what, v);
+let downs = [], downSeen = null, downT = 0; const canSave = () => !!native?.down && !store.kid(), viaVlc = () => iOS && !native && !store.kid(), downOf = link => downs.find(x => x.link === link);
+const pctOfDown = x => x.size ? Math.min(100, Math.floor(x.done / x.size * 100)) : 0;
+function gotDowns(l) {
+  if (!Array.isArray(l)) return; const going = downs.filter(x => x.state === 'baja' || (native.load && x.state === 'espera')); downs = l; for (const x of going) if (downOf(x.link)?.state === 'lista') toast('Descargado: ' + x.name);
+  downSeen?.(); for (const b of document.querySelectorAll('.optsave')) b.paint?.(); document.querySelector('.downlink')?.classList.toggle('busy', downs.some(x => x.state === 'baja')); askDowns();
+}
+// Android no avisa: se mira cada poco mientras haya algo bajando y Nemo esté a la vista.
+function askDowns() { clearTimeout(downT); if (native?.load && native.down && !document.hidden && downs.some(x => x.state === 'baja' || x.state === 'espera')) downT = setTimeout(() => dn('list').then(gotDowns, () => {}), 1500); }
 function downSay(x) {
   const part = `${size(x.done) || '0 MB'} de ${size(x.size) || '…'}`, left = x.speed > 0 && x.size ? (x.size - x.done) / x.speed : 0;
-  return { lista: 'Lista para ver sin conexión · ' + size(x.size), espera: 'En cola', parada: 'Parada · ' + part, falta: 'El archivo ya no está en la carpeta', error: x.error }[x.state] || `${pctOfDown(x)} % · ${part}` + (x.speed ? ` · ${size(x.speed)}/s` : '') + (left ? ` · ${left < 90 ? 'un minuto' : left < 5400 ? Math.round(left / 60) + ' min' : (left / 3600).toFixed(1).replace('.', ',') + ' h'}` : '');
+  return { lista: 'Lista para ver sin conexión · ' + size(x.size), espera: (x.note || 'En cola') + (x.done ? ' · ' + part : ''), parada: 'Parada · ' + part, falta: 'El archivo ya no está en ' + (native.load ? 'este aparato' : 'la carpeta'), error: x.error }[x.state] || `${pctOfDown(x)} % · ${part}` + (x.speed ? ` · ${size(x.speed)}/s` : '') + (left ? ` · ${left < 90 ? 'falta un minuto' : left < 5400 ? 'faltan ' + Math.round(left / 60) + ' min' : 'faltan ' + (left / 3600).toFixed(1).replace('.', ',') + ' h'}` : '');
 }
 async function download(f) {
-  try { const u = await ad.unlock(f.link), r = await native.down('add', { link: f.link, url: u.url, name: f.name, size: f.size }); if (r.error) throw new Error(r.error); } catch (e) { toast(e.message); throw e; }
+  try { const u = await ad.unlock(f.link), r = await dn('add', { link: f.link, url: u.url, name: f.name, size: f.size }); if (r?.error) throw new Error(r.error); if (native.load) gotDowns(await dn('list')); } catch (e) { toast(e.message); throw e; }
 }
-function playDown(x) { const title = x.name.replace(/\.[^.]+$/, ''); start({ url: 'nemo://app/__down/' + x.id, file: true, local: true, title, quality: quality({ name: x.name }).res, key: 'ad:' + x.link, info: { title: x.name, adLink: x.link } }); }
-function dropDown(x, from) { openMenu(from, x.state === 'lista' ? 'Borrar la descarga' : 'Quitar la descarga', x.name + (x.state === 'lista' ? '. El archivo va a la papelera. En AllDebrid sigue estando.' : '. Se borra lo que llevaba descargado.'), [[x.state === 'lista' ? 'Borrar' : 'Quitar', () => native.down('drop', x.id)], ['Cancelar', null]]); }
+function playDown(x) { const title = x.name.replace(/\.[^.]+$/, ''); start({ url: x.url || 'nemo://app/__down/' + x.id, file: true, local: true, title, quality: quality({ name: x.name }).res, key: 'ad:' + x.link, info: { title: x.name, adLink: x.link } }); }
+const dropNow = id => dn('drop', id).then(l => native.load && gotDowns(l));
+function dropDown(x, from) { openMenu(from, x.state === 'lista' ? 'Borrar la descarga' : 'Quitar la descarga', x.name + (x.state === 'lista' ? (native.load ? '. Se borra de este aparato.' : '. El archivo va a la papelera.') + ' En AllDebrid sigue estando.' : '. Se borra lo que llevaba descargado.'), [[x.state === 'lista' ? 'Borrar' : 'Quitar', () => dropNow(x.id)], ['Cancelar', null]]); }
 // El botón de cada archivo en la página de AllDebrid.
 function downBtn(f) {
   const b = h('button', { class: 'optsave', onclick: async () => { const x = downOf(f.link); if (x && x.state !== 'falta' && x.state !== 'error' && x.state !== 'parada') return go('#/descargas'); if (b.getAttribute('aria-busy')) return; b.setAttribute('aria-busy', 'true'); await download(f).then(() => toast('Descargando. Lo ves en Descargas.'), () => {}); b.removeAttribute('aria-busy'); b.paint(); } });
   b.paint = () => { const x = downOf(f.link), t = !x || x.state === 'falta' ? 'Descargar' : x.state === 'lista' ? 'Descargado' : x.state === 'baja' ? pctOfDown(x) + ' %' : x.state === 'espera' ? 'En cola' : x.state === 'error' ? 'Reintentar' : 'Seguir'; if (b.say === t) return; b.say = t; b.setAttribute('aria-label', t + ': ' + f.name); b.replaceChildren(icon(t === 'Descargado' ? 'check' : 'save'), h('span', {}, t)); };
   b.paint(); return b;
 }
-async function downPage(mine) {
-  if (!canSave()) return go('#/'); downs = await native.down('list'); let where = await native.down('folder'); if (mine !== turn) return;
-  const rows = new Map(), box = h('div', { class: 'opts downs' }), path = h('strong', {}, where), empty = note('No hay descargas', store.secret('alldebrid') ? 'Abre tus archivos de AllDebrid y pulsa «Descargar». Después se ven aquí, también sin conexión.' : 'Conecta tu cuenta de AllDebrid para descargar tus archivos y verlos sin conexión.', link(store.secret('alldebrid') ? '#/alldebrid' : '#/ajustes', store.secret('alldebrid') ? 'Ver mis archivos' : 'Conectar', 'main'));
+const toFiles = () => link(store.secret('alldebrid') ? '#/alldebrid' : '#/ajustes/conectores', store.secret('alldebrid') ? 'Ver mis archivos' : 'Conectar AllDebrid', 'main');
+// La lista de descargas, igual en su página y en Ajustes.
+function downBox() {
+  const all = h('div', { class: 'stack downbox' });
+  if (!native?.down) { all.append(...(viaVlc() ? vlcBox() : [note('Aquí no se puede descargar', 'Un navegador no puede guardar los vídeos dentro de Nemo. Se descargan en el programa de PC y Mac, en la app de Android y, en el iPhone, a través de VLC.')])); return all; }
+  const rows = new Map(), box = h('div', { class: 'opts downs' }), sum = h('p', { class: 'downsum' }), where = h('div', { class: 'line downwhere' }), empty = note('No hay descargas', store.secret('alldebrid') ? 'Abre tus archivos de AllDebrid y pulsa «Descargar». Después se ven aquí, también sin conexión.' : 'Conecta tu cuenta de AllDebrid para descargar tus archivos y verlos sin conexión.', toFiles());
   const row = x => {
     const text = h('small', {}), line = h('i', {}), acts = h('div', { class: 'actions' }), el = h('div', { class: 'dlrow' }, h('div', { class: 'downtop' }, h('strong', {}, x.name), text), h('span', { class: 'downbar' }, line), acts); let was = '';
     el.paint = x => {
-      text.textContent = downSay(x); line.style.width = (x.state === 'lista' ? 100 : pctOfDown(x)) + '%'; el.dataset.state = x.state; if (was === x.state) return; was = x.state; const had = acts.contains(document.activeElement);
-      const b = (name, fn, main) => h('button', { class: main ? 'main' : null, onclick: e => fn(e.currentTarget) }, name), again2 = name => b(name, async me => { me.setAttribute('aria-busy', 'true'); await download(x).catch(() => {}); me.removeAttribute('aria-busy'); }, true);
-      acts.replaceChildren(...[x.state === 'lista' ? b('Ver', () => playDown(x), true) : x.state === 'baja' || x.state === 'espera' ? b('Parar', () => native.down('stop', x.id)) : again2({ parada: 'Seguir', error: 'Reintentar', falta: 'Descargar otra vez' }[x.state]), x.state === 'lista' ? b('Abrir carpeta', () => native.down('show', x.id)) : null, b(x.state === 'lista' ? 'Borrar' : 'Quitar', me => dropDown(x, me))].filter(Boolean)); if (had) acts.firstChild.focus({ preventScroll: true });
+      const say = downSay(x); if (text.textContent !== say) text.textContent = say; line.style.width = (x.state === 'lista' ? 100 : pctOfDown(x)) + '%'; el.dataset.state = x.state; el.now = x; if (was === x.state) return; was = x.state; const had = acts.contains(document.activeElement);
+      const b = (name, fn, main) => h('button', { class: main ? 'main' : null, onclick: e => fn(e.currentTarget) }, name), again2 = name => b(name, async me => { me.setAttribute('aria-busy', 'true'); await download(x).catch(() => {}); me.removeAttribute('aria-busy'); }, true), going = x.state === 'baja' || x.state === 'espera';
+      acts.replaceChildren(...[x.state === 'lista' ? b('Ver', () => playDown(el.now), true) : going ? (native.load ? null : b('Parar', () => dn('stop', x.id))) : again2({ parada: 'Seguir', error: 'Reintentar', falta: 'Descargar otra vez' }[x.state]), x.state === 'lista' && !native.load ? b('Abrir carpeta', () => dn('show', x.id)) : null, b(x.state === 'lista' ? 'Borrar' : 'Quitar', me => dropDown(el.now, me))].filter(Boolean)); if (had) acts.firstChild.focus({ preventScroll: true });
     };
     return el;
   };
-  const draw = () => { for (const x of downs) { if (!rows.has(x.id)) rows.set(x.id, row(x)); rows.get(x.id).paint(x); } for (const [id, el] of rows) if (!downs.some(x => x.id === id)) { el.remove(); rows.delete(id); } const l = downs.map(x => rows.get(x.id)); if (l.some((el, i) => box.children[i] !== el)) box.replaceChildren(...l); box.hidden = !l.length; empty.hidden = !!l.length; };
-  view.replaceChildren(h('h1', {}, 'Descargas'), h('div', { class: 'line downwhere' }, h('p', {}, 'Se guardan en ', path), h('button', { onclick: () => native.down('show') }, 'Abrir carpeta'), h('button', { onclick: async () => { where = await native.down('pick'); path.textContent = where; } }, 'Cambiar carpeta')), empty, box);
-  draw(); downSeen = () => mine === turn ? draw() : (downSeen = null);
+  const draw = () => {
+    for (const x of downs) { if (!rows.has(x.id)) rows.set(x.id, row(x)); rows.get(x.id).paint(x); } for (const [id, el] of rows) if (!downs.some(x => x.id === id)) { el.remove(); rows.delete(id); }
+    const l = downs.map(x => rows.get(x.id)); if (l.some((el, i) => box.children[i] !== el)) box.replaceChildren(...l); box.hidden = !l.length; empty.hidden = !!l.length;
+    const ok = downs.filter(x => x.state === 'lista'), on = downs.filter(x => ['baja', 'espera', 'parada'].includes(x.state)), rest = on.reduce((n, x) => n + Math.max(0, x.size - x.done), 0);
+    sum.hidden = !l.length; sum.textContent = [ok.length && `${ok.length} ${ok.length === 1 ? 'descargada' : 'descargadas'} (${size(ok.reduce((n, x) => n + x.size, 0))})`, on.length && `${on.length} a medias` + (rest ? `, ${size(rest)} por bajar` : '')].filter(Boolean).join('  ·  ');
+  };
+  async function place() {
+    const w = await dn('folder');
+    if (native.load) return where.replaceChildren(h('p', {}, 'Se guardan en este aparato. ', h('strong', {}, `Quedan ${size(w.free)} libres.`), ' Siguen bajando aunque cierres Nemo.'), hand ? h('button', { role: 'switch', 'aria-checked': String(w.mobile), onclick: async () => { await dn('mobile', !w.mobile); place(); toast(w.mobile ? 'Solo con wifi.' : 'También con datos móviles, desde la próxima descarga.'); } }, w.mobile ? 'Wifi y datos móviles' : 'Solo con wifi') : '');
+    const path = h('strong', {}, w); where.replaceChildren(h('p', {}, 'Se guardan en ', path), h('button', { onclick: () => dn('show') }, 'Abrir carpeta'), h('button', { onclick: async () => { path.textContent = await dn('pick'); } }, 'Cambiar carpeta'));
+  }
+  all.append(where, sum, empty, box); draw(); place().catch(() => {}); dn('list').then(gotDowns, () => {}); let seen = false;
+  downSeen = () => { seen = seen || all.isConnected; if (all.isConnected || !seen) draw(); else downSeen = null; }; return all;
 }
+// iPhone: VLC no deja preguntarle cómo va, así que se enseña lo que se le ha mandado.
+function vlcBox() {
+  const sent = () => store.shared('vlc', []), box = h('div', { class: 'opts downs' }), out = [h('p', { class: 'fine' }, 'En el iPhone las descargas las guarda VLC, y cuánto falta solo se ve allí: en VLC, abre Red y luego Descargas. Aquí tienes lo que le has mandado.'), h('div', { class: 'line' }, h('a', { class: 'btn main', href: 'vlc-x-callback://x-callback-url/' }, icon('out'), 'Abrir VLC'), toFiles()), box];
+  const draw = () => { const l = sent(); box.replaceChildren(...(l.length ? l.map(x => h('div', { class: 'dlrow' }, h('div', { class: 'downtop' }, h('strong', {}, x.name), h('small', {}, [size(x.size), 'mandada a VLC el ' + new Date(x.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · '))), h('div', { class: 'actions' }, h('button', { onclick: () => { store.setShared('vlc', sent().filter(y => y.at !== x.at)); draw(); } }, 'Quitar de la lista')))) : [note('Aún no has descargado nada', 'Abre tus archivos de AllDebrid y pulsa «Descargar».')])); };
+  out[1].querySelector('.main:not([href^=vlc])')?.classList.remove('main'); draw(); return out;
+}
+function downPage() { if (!canSave()) return go(store.kid() ? '#/' : '#/ajustes/descargas'); view.replaceChildren(h('h1', {}, 'Descargas'), downBox()); }
 if (native?.down) {
-  addEventListener('message', e => { if (e.source !== window || !Array.isArray(e.data?.nemoDown)) return; const ended = downs.filter(x => x.state === 'baja'); downs = e.data.nemoDown; for (const x of ended) if (downOf(x.link)?.state === 'lista') toast('Descargado: ' + x.name); downSeen?.(); for (const b of document.querySelectorAll('.optsave')) b.paint?.(); const r = document.querySelector('.downlink'); if (r) r.classList.toggle('busy', downs.some(x => x.state === 'baja')); });
+  addEventListener('message', e => { if (e.source === window && Array.isArray(e.data?.nemoDown)) gotDowns(e.data.nemoDown); });
+  if (native.load) document.addEventListener('visibilitychange', () => { if (!document.hidden && !store.kid()) dn('list').then(gotDowns, () => {}); });
 }
 // Al abrir: lo que se quedó a medias sigue solo, y sin conexión se va directo a lo descargado.
 async function startDown() {
-  if (!canSave()) return; downs = await native.down('list'); if (here) drawSide(); if (!navigator.onLine) { if (here?.page === '' && downs.some(x => x.state === 'lista')) go('#/descargas'); return; }
+  if (!canSave()) return; gotDowns(await dn('list')); if (here) drawSide(); if (!navigator.onLine) { if (here?.page === '' && downs.some(x => x.state === 'lista')) go('#/descargas'); return; }
   if (store.secret('alldebrid')) for (const x of downs.filter(x => x.auto)) await download(x).catch(() => {});
 }
 // Descargar un archivo tuyo en VLC. El enlace se pide antes y se abre al tocar: Safari no deja abrir otra app sin un toque.
@@ -1091,7 +1121,7 @@ async function saveFile(f, from) {
   if (opening) return; opening = true; from.setAttribute('aria-busy', 'true'); toast('Preparando la descarga…');
   try {
     const u = await ad.unlock(f.link); if (!from.isConnected) return;
-    openMenu(from, 'Descargar en VLC', `${f.name}${f.size ? ' · ' + size(f.size) : ''}. Se abrirá VLC y lo guardará en este aparato. Después lo ves desde VLC, también sin conexión.`, [['Descargar', () => saveInVlc(u.url, f.name)], ['No tengo VLC', () => window.open('https://apps.apple.com/app/id650377962', '_blank', 'noopener')], ['Cancelar', null]]);
+    openMenu(from, 'Descargar en VLC', `${f.name}${f.size ? ' · ' + size(f.size) : ''}. Se abrirá VLC y lo guardará en este aparato. Después lo ves desde VLC, también sin conexión.`, [['Descargar', () => { store.setShared('vlc', [{ name: f.name, size: f.size, at: Date.now() }, ...store.shared('vlc', [])].slice(0, 50)); saveInVlc(u.url, f.name); }], ['No tengo VLC', () => window.open('https://apps.apple.com/app/id650377962', '_blank', 'noopener')], ['Cancelar', null]]);
   } catch (e) { toast(e.message); } finally { opening = false; from.removeAttribute('aria-busy'); }
 }
 async function debrid(mine) {
@@ -1107,7 +1137,7 @@ async function debrid(mine) {
       return h('div', { class: 'optrow' }, b, h('button', { class: 'optsave', 'aria-label': 'Descargar en VLC: ' + f.name, onclick: e => saveFile(f, e.currentTarget) }, icon('save'), h('span', {}, 'Descargar')));
     })) : null;
   }).filter(Boolean));
-  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión.') : canSave() ? h('div', {}, h('a', { class: 'btn', href: '#/descargas' }, icon('save'), 'Descargas')) : '', out);
+  view.replaceChildren(h('h1', {}, 'AllDebrid'), h('div', { class: 'line' }, h('input', { type: 'search', placeholder: 'Filtrar mis archivos', 'aria-label': 'Filtrar mis archivos', oninput: e => draw(e.target.value) })), iOS && !native && !store.kid() ? h('p', { class: 'fine' }, '¿Vas de viaje? «Descargar» guarda el vídeo en VLC para verlo sin conexión. ', h('a', { href: '#/ajustes/descargas' }, 'Lo que has descargado')) : canSave() ? h('div', {}, h('a', { class: 'btn', href: '#/descargas' }, icon('save'), 'Descargas')) : '', out);
   draw('');
 }
 
@@ -1489,6 +1519,7 @@ function settings(mine, part) {
     ...(tv ? { movil: ['Desde el móvil', () => { drawState(); return h('section', {}, h('h2', {}, 'Configurar desde el móvil'), remote
       ? h('div', { class: 'pair' }, qr(remote), h('div', { class: 'stack' }, h('p', {}, 'Con el móvil en la misma wifi que la tele, abre la cámara y apunta al código. Podrás conectar tus cuentas y enviar addons.'), h('p', {}, 'Deja esta pantalla abierta hasta terminar.'), h('p', { class: 'facts' }, remote), state))
       : h('p', {}, 'La tele no detecta la red local. Conéctala a la misma wifi que el móvil y vuelve a entrar en Ajustes.')); }] } : {}),
+    descargas: ['Descargas', () => [h('h2', {}, 'Descargas'), downBox()]],
     ...(tv ? {} : { abrir: ['Abrir un vídeo', openBox] }),
     sistema: ['Sistema', () => [lines(lin('Actualizaciones', 'Qué ha cambiado en cada versión.', () => native?.version ? 'Versión ' + native.version() : '', versions), kid ? null : [lin('Copia de seguridad', 'Perfiles, favoritos y lo que está a medias.', null, b => drawer(b, 'Copia de seguridad', '', tv ? h('p', {}, 'En la tele se hace desde el móvil: escanea el código de Ajustes › Perfiles.') : backupBox())),
       lin('Liberar caché', 'Listas y datos guardados del catálogo. No borra tus ajustes.', null, Object.assign(async () => { for (const k of ['nemo.empty', 'nemo.ages', 'nemo.worlds', 'nemo.sagacards']) try { localStorage.removeItem(k); } catch { /* da igual */ } tmdb.forget(); trakt.forget(); kept.clear(); toast('Caché vacía. Nemo se vuelve a abrir.'); setTimeout(() => location.reload(), 1200); }, { none: true })),
@@ -1564,7 +1595,7 @@ function settings(mine, part) {
   }
   if (kid) for (const k of Object.keys(panels)) if (!['apariencia', 'inicio', 'ficha', 'reproduccion', 'audio', 'sistema'].includes(k)) delete panels[k];
   const toAddons = part === 'addons'; part = { personalizacion: 'apariencia', catalogo: 'inicio', versiones: 'sistema', addons: 'conectores' }[part] || part; if (!panels[part]) part = 'apariencia';
-  const SHORT = { conectores: 'Claves', apariencia: 'Aspecto', reproduccion: 'Vídeo', audio: 'Idioma', abrir: 'Abrir' }, PIC = { conectores: 'key', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
+  const SHORT = { conectores: 'Claves', apariencia: 'Aspecto', reproduccion: 'Vídeo', audio: 'Idioma', abrir: 'Abrir' }, PIC = { conectores: 'key', apariencia: 'paint', inicio: 'home', ficha: 'page', reproduccion: 'play', audio: 'subs', perfiles: 'person', movil: 'phone', descargas: 'save', abrir: 'film', sistema: 'gear' }, panel = h('div', { class: 'panel' });
   const menu = h('nav', { class: 'parts', 'aria-label': 'Apartados de Ajustes' }, Object.entries(panels).map(([id, [name]]) => h('button', { 'data-part': id, onclick: () => open(id) }, icon(PIC[id]), h('span', { class: 'lname' }, name), h('span', { class: 'sname', 'aria-hidden': 'true' }, SHORT[id] || name))));
   function open(id) {
     part = id; history.replaceState(history.state, '', '#/ajustes/' + id); if (here) here.hash = location.hash;

@@ -1,7 +1,7 @@
 name: Probar en una tele emulada
 on:
   workflow_dispatch:
-    inputs: { solo: { description: 'movil: solo los móviles', default: '' } }
+    inputs: { solo: { description: 'movil: solo los móviles. nuevo: vídeo en pequeño y descargas', default: '' } }
 permissions: { contents: read }
 concurrency: { group: "tele-${{ github.ref }}", cancel-in-progress: true }
 jobs:
@@ -9,7 +9,7 @@ jobs:
     if: inputs.solo != 'movil'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { vez: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { vez: "${{ fromJSON(inputs.solo == 'nuevo' && '[1]' || '[1, 2, 3]') }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +36,7 @@ jobs:
           arch: x86
           profile: tv_1080p
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/tele/correr.sh
+          script: bash tests/tele/correr.sh ${{ inputs.solo }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'capturas-${{ matrix.vez }}', path: capturas }
@@ -70,7 +70,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/movil/correr.sh
+          script: bash tests/movil/correr.sh ${{ inputs.solo }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'movil-${{ matrix.api }}', path: capturas }

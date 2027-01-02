@@ -1,6 +1,13 @@
 node tests/tele/servidor.mjs v.mkv &
 S=$!
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+if [ "$1" = nuevo ]; then
+  timeout 500 node tests/tele/nuevo.mjs; R=$?; kill $S
+  adb logcat -d -b main,system,crash | grep -aE "FATAL|AndroidRuntime|DownloadManager|app.nemo" | tail -30 | cut -c1-220 | sed 's/^/R: /'
+  n=0; for f in capturas/[ab]*.png; do ffmpeg -loglevel error -y -i $f -vf "scale=640:640:force_original_aspect_ratio=decrease,pad=640:640:(ow-iw)/2:(oh-ih)/2" capturas/z$n.png; n=$((n+1)); done
+  ffmpeg -loglevel error -y -i capturas/z%d.png -vf "tile=5x2:padding=6" -frames:v 1 -q:v 5 capturas/lamina.jpg
+  echo LAMINA; base64 -w 900 capturas/lamina.jpg | sed 's/^/L:/'; exit $R
+fi
 timeout 400 node tests/tele/prueba.mjs; R=$?
 mkdir -p capturas; adb logcat -d | grep -E "AndroidRuntime|chromium|ExoPlayer|app.nemo" | tail -80 > capturas/registro.txt
 kill $S
