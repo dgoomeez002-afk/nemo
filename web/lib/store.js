@@ -145,6 +145,7 @@ export function applyLists(where, add, lose) {
   if (where === 'nope') { const s = new Set(nopes()); for (const [k] of add) s.add(k.replace('|', '')); for (const k of gone) s.delete(k.replace('|', '')); return write(own('nope'), [...s].slice(-2000)); }
   const name = where === 'fav' ? 'list' : 'later', old = read(own(name), []).filter(x => !gone.has(x.type + '|' + x.id)), titles = add.filter(([k]) => /^(movie|series)\|/.test(k)).map(x => x[1]).filter(x => !old.some(y => y.id === x.id && y.type === x.type)); write(own(name), [...titles, ...old]);
   if (where === 'fav') { const ps = people().filter(x => !gone.has('person|' + x.id)), more = add.filter(([k]) => k.startsWith('person|')).map(x => x[1]).filter(x => !ps.some(y => y.id === x.id)); write(own('people'), [...more, ...ps]); for (const [k] of add) { const [t, v] = split(k); if (t === 'off') setPref('off.' + v, true); } for (const k of gone) { const [t, v] = split(k); if (t === 'off') setPref('off.' + v, undefined); } }
+  if (where === 'fav') { for (const [k] of add) { const [t, v] = split(k); if (t === 'orden') setPref('favs.order', v.replace(/-/g, ',')); } for (const k of gone) { const [t, v] = split(k); if (t === 'orden' && pref('favs.order', '') === v.replace(/-/g, ',')) setPref('favs.order', ''); } }
   for (const [k, s] of add) if (k.startsWith('saga|')) putSaga(sagaData(s), where, true); for (const k of gone) { const [t, v] = split(k), s = t === 'saga' && sagas().find(x => x.id === Number(v)); if (s) putSaga(s, where, false); }
 }
 const told = () => { if (globalThis.dispatchEvent) dispatchEvent(new Event('nemo:lists')); }; // algo ha cambiado aquí
@@ -218,7 +219,7 @@ export const opened = (id, label) => { const [, s, e] = /^T(\d+) E(\d+)$/.exec(l
 export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
 // Todo lo marcado como visto, para subirlo la primera vez: [serie o película, clave].
 export const allSeen = () => Object.entries(read(own('seen'), {})).flatMap(([id, m]) => Object.entries(m).filter(([, v]) => v).map(([k]) => [id, k]));
-export const setPref = (k, v) => { write(own('prefs'), { ...read(own('prefs'), {}), [k]: v }); if (k.startsWith('off.')) told(); };
+export const setPref = (k, v) => { write(own('prefs'), { ...read(own('prefs'), {}), [k]: v }); if (k.startsWith('off.') || k === 'favs.order') told(); };
 // Ajustes del aparato, iguales para todos los perfiles.
 export const shared = (k, d) => read('nemo.shared', {})[k] ?? d;
 export const setShared = (k, v) => write('nemo.shared', { ...read('nemo.shared', {}), [k]: v });

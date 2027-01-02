@@ -715,12 +715,21 @@ function search(mine, q = '') {
   return run(q, true);
 }
 
+// Orden de los apartados de Favoritos y de Ver más tarde.
+const FAVS = [['saga', 'Sagas'], ['series', 'Series'], ['movie', 'Películas'], ['person', 'Actores y directores']];
+function favOrder() { const l = store.pref('favs.order', '').split(',').map(id => FAVS.find(x => x[0] === id)).filter(Boolean); return [...l, ...FAVS.filter(x => !l.includes(x))]; }
+function favSort(from) {
+  const was = String(favOrder()); sorter(from, 'Ordenar', tv ? 'Las flechas suben o bajan cada apartado.' : 'Arrastra por los puntos, o usa las flechas. Vale también para Ver más tarde.', favOrder, 'favs.order', '', null, () => store.setPref('favs.order', ''));
+  popup.done = () => { if (String(favOrder()) !== was && here?.page === 'lista') { route(); view.querySelector('.lists .chipbtn')?.focus({ preventScroll: true }); } };
+}
 function list(mine, tab) {
   const late = tab === 'tarde', l = late ? store.laterList() : store.myList(), pick3 = h('div', { class: 'chips lists' }, [['', 'Favoritos', 'hearted', store.myList().length + store.people().length + store.sagas().filter(x => x.fav).length], ['/tarde', 'Ver más tarde', 'later', store.laterList().length + savedSagas('late').length]].map(([to, name, face, n]) => h('a', { class: 'btn', href: '#/lista' + to, 'aria-current': (to === '/tarde') === late ? 'page' : null }, icon(face), name, n ? h('small', {}, n) : null)));
   const split = [['Series', l.filter(t => t.type === 'series')], ['Películas', l.filter(t => t.type === 'movie')], ['Otros', l.filter(t => !['series', 'movie'].includes(t.type))]].filter(([, x]) => x.length);
   const saved = savedSagas(late ? 'late' : 'fav'), sagaBox = saved.length ? h('section', {}, h('h2', {}, 'Sagas'), h('div', { class: 'grid' }, saved)) : null;
   const who = late ? [] : store.people(), stars = who.length ? h('section', {}, h('h2', {}, 'Actores y directores'), h('div', { class: 'cast favcast' }, who.map(p => actor({ ...p, role: '' })))) : null;
-  view.replaceChildren(h('h1', {}, late ? 'Ver más tarde' : 'Favoritos'), pick3, l.length || stars || sagaBox ? h('div', { class: 'stack favs' }, sagaBox, split.map(([name, x]) => h('section', {}, h('h2', {}, name), h('div', { class: 'grid' }, x.map(t => card(t))))), stars) : late ? note('No has apuntado nada', 'Mantén pulsada una carátula, o ábrela, y elige «Ver más tarde». Las películas se quitan solas al terminarlas.') : note('Aún no tienes favoritos', 'Mantén pulsada una carátula, o ábrela, y elige «Añadir a favoritos». También puedes poner el corazón a un actor en su página.'));
+  const box = (name, x) => h('section', {}, h('h2', {}, name), h('div', { class: 'grid' }, x.map(t => card(t)))), parts = { saga: sagaBox, person: stars }; for (const [name, x] of split) parts[{ Series: 'series', 'Películas': 'movie' }[name] || 'otros'] = box(name, x);
+  const show = [...favOrder().map(x => x[0]), 'otros'].map(k => parts[k]).filter(Boolean); if (show.length > 1) pick3.append(h('button', { class: 'chipbtn', onclick: e => favSort(e.currentTarget) }, icon('grip'), 'Ordenar'));
+  view.replaceChildren(h('h1', {}, late ? 'Ver más tarde' : 'Favoritos'), pick3, show.length ? h('div', { class: 'stack favs' }, show) : late ? note('No has apuntado nada', 'Mantén pulsada una carátula, o ábrela, y elige «Ver más tarde». Las películas se quitan solas al terminarlas.') : note('Aún no tienes favoritos', 'Mantén pulsada una carátula, o ábrela, y elige «Añadir a favoritos». También puedes poner el corazón a un actor en su página.'));
 }
 
 // Tráiler dentro de Nemo; en la tele, en la app de YouTube, que va mejor con el mando.
@@ -1242,16 +1251,16 @@ function choose(key, name, hint, list, def, { shared, after, text } = {}) {
   });
   return b;
 }
-// Lista que se enciende, se apaga y se ordena.
+// Lista que se enciende, se apaga y se ordena. Sin isOn, solo se ordena.
 // Lo encendido va arriba y en su orden; lo apagado, debajo. Con ratón o dedo se arrastra; con el mando, las flechas.
 function sorter(from, title, text, rows, orderKey, prefix, isOn, reset) {
-  const box = h('div', { class: 'sorter' });
+  const box = h('div', { class: 'sorter' + (isOn ? '' : ' fixed') }), all = !isOn; isOn = isOn || (() => true);
   const draw = (held, act) => {
     const l = rows(), on = l.filter(x => isOn(x[0])), off = l.filter(x => !isOn(x[0])), save = (a, b = off.map(x => x[0])) => { store.setPref(orderKey, [...a, ...b].join(',')); fresh2(); }, ids = on.map(x => x[0]);
     const row = ([id, name, note], i, live) => {
       const swap = d => { const a = [...ids]; [a[i], a[i + d]] = [a[i + d], a[i]]; save(a); draw(id, d < 0 ? 'up' : 'down'); }, arrow = (d, act, word, ok) => h('button', { class: 'round arrow', 'data-act': act, 'aria-label': word + ' ' + name, 'aria-disabled': ok ? null : 'true', onclick: () => ok && swap(d) }, icon(act));
       const el = h('div', { class: 'sortrow' + (live ? '' : ' off'), 'data-id': id }, live ? h('button', { class: 'grip', 'data-act': 'grip', title: 'Arrastra para mover', 'aria-label': 'Mover ' + name, onpointerdown: grab }, icon('grip')) : h('span', {}), h('span', {}, h('strong', {}, name), note ? h('small', {}, note) : null), live ? arrow(-1, 'up', 'Subir', i > 0) : null, live ? arrow(1, 'down', 'Bajar', i < on.length - 1) : null,
-        h('button', { class: 'switch', role: 'switch', 'data-act': 'on', 'aria-label': name, 'aria-checked': String(live), onclick: () => { store.setPref(prefix + id, !live); live ? save(ids.filter(x => x !== id), [id, ...off.map(x => x[0])]) : save([...ids, id], off.map(x => x[0]).filter(x => x !== id)); draw(id, 'on'); } }, h('i', {})));
+        all ? null : h('button', { class: 'switch', role: 'switch', 'data-act': 'on', 'aria-label': name, 'aria-checked': String(live), onclick: () => { store.setPref(prefix + id, !live); live ? save(ids.filter(x => x !== id), [id, ...off.map(x => x[0])]) : save([...ids, id], off.map(x => x[0]).filter(x => x !== id)); draw(id, 'on'); } }, h('i', {})));
       function grab(e) {
         if (e.button) return; e.preventDefault(); const grip = e.currentTarget, list = el.parentElement, body = box.closest('.dbody'); grip.setPointerCapture(e.pointerId); el.classList.add('held');
         const go2 = m => { const y = m.clientY, b = body.getBoundingClientRect(); if (y > b.bottom - 50) body.scrollTop += 12; else if (y < b.top + 50) body.scrollTop -= 12; const mid = x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
@@ -1261,11 +1270,11 @@ function sorter(from, title, text, rows, orderKey, prefix, isOn, reset) {
       }
       return el;
     };
-    const body = box.closest('.dbody'), y = body?.scrollTop; box.replaceChildren(h('h3', {}, `Se ven · ${on.length}`), on.length ? h('div', { class: 'sortlist' }, on.map((x, i) => row(x, i, true))) : h('p', {}, 'Ninguna. Enciende alguna de abajo.'), off.length ? h('h3', {}, `Ocultas · ${off.length}`) : '', off.length ? h('div', { class: 'sortlist' }, off.map((x, i) => row(x, i, false))) : ''); if (body) body.scrollTop = y;
+    const body = box.closest('.dbody'), y = body?.scrollTop; box.replaceChildren(all ? '' : h('h3', {}, `Se ven · ${on.length}`), on.length ? h('div', { class: 'sortlist' }, on.map((x, i) => row(x, i, true))) : h('p', {}, 'Ninguna. Enciende alguna de abajo.'), off.length ? h('h3', {}, `Ocultas · ${off.length}`) : '', off.length ? h('div', { class: 'sortlist' }, off.map((x, i) => row(x, i, false))) : ''); if (body) body.scrollTop = y;
     if (held) { const r = box.querySelector(`[data-id="${held}"]`); (r?.querySelector(`[data-act=${act}]`) || r?.querySelector('button'))?.focus({ preventScroll: true }); if (act === 'on' && tv) r?.scrollIntoView({ block: 'nearest' }); }
   };
   draw(); drawer(from, title, text, box, h('button', { onclick: () => { reset(); fresh2(); draw(); } }, 'Como al principio'));
-  if (tv) box.querySelector('.arrow,.switch')?.focus({ preventScroll: true }); else box.querySelector('.switch')?.focus({ preventScroll: true });
+  if (tv) box.querySelector('.arrow,.switch')?.focus({ preventScroll: true }); else box.querySelector(all ? '.grip' : '.switch')?.focus({ preventScroll: true });
 }
 const look3 = k => h('span', { class: 'mock home ' + k }, h('span', {}, h('i', {}), k === 'u' ? h('em', {}, Array.from({ length: 6 }, () => h('b', {}))) : null), h('span', {}, Array.from({ length: 6 }, () => h('b', {}))));
 // Miniatura de cada tema.
