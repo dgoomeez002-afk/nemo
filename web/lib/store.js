@@ -64,7 +64,7 @@ export function saveProfile(p) {
 export function removeProfile(id) {
   const rest = profiles().filter(p => p.id !== id), next = rest.find(p => !p.kid)?.id;
   write('nemo.profiles', rest.map(p => p.kid && p.admin === id ? { ...p, admin: next } : p));
-  for (const n of ['list', 'progress', 'prefs', 'tracks', 'used', 'seen', 'votes']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
+  for (const n of ['list', 'later', 'people', 'sagas', 'nope', 'progress', 'prefs', 'tracks', 'used', 'seen', 'votes']) try { localStorage.removeItem(own(n, id)); } catch { /* da igual */ }
 }
 // Tiempo de vídeo de hoy en un perfil infantil con límite (minutos al día). Infinity si no tiene.
 const today = () => new Date().toLocaleDateString('sv');
@@ -82,11 +82,11 @@ export function setTracks(id, v) { const all = read(own('tracks'), {}), old = al
 
 // ---------- copia de los perfiles, para otro aparato ----------
 // No lleva claves, cuentas ni addons. El tamaño de la interfaz es de cada aparato y tampoco va.
-const PARTS = ['list', 'progress', 'prefs', 'tracks', 'seen', 'votes'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
+const PARTS = ['list', 'later', 'people', 'sagas', 'nope', 'progress', 'prefs', 'tracks', 'seen', 'votes'], plainObject = o => !!o && typeof o === 'object' && !Array.isArray(o);
 export function dump() {
   const data = {};
   for (const { id } of profiles()) {
-    const d = data[id || '-'] = {}; for (const n of PARTS) d[n] = read(own(n, id), n === 'list' ? [] : {});
+    const d = data[id || '-'] = {}; for (const n of PARTS) d[n] = read(own(n, id), ['list', 'later', 'people', 'sagas', 'nope'].includes(n) ? [] : {});
     d.progress = Object.fromEntries(Object.entries(d.progress).sort((a, b) => b[1].at - a[1].at).slice(0, 150)); delete d.prefs.width;
   }
   return { nemo: 1, profiles: profiles(), data };
@@ -102,7 +102,10 @@ export function checkDump(o) {
   const data = {};
   for (const { id } of people) {
     const d = o.data[id || '-'] || {}, obj = v => plainObject(v) ? v : {};
-    data[id || '-'] = { list: (Array.isArray(d.list) ? d.list : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000),
+    const titles = l => (Array.isArray(l) ? l : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000);
+    data[id || '-'] = { list: titles(d.list), later: titles(d.later), nope: (Array.isArray(d.nope) ? d.nope : []).filter(x => typeof x === 'string').slice(0, 2000),
+      sagas: (Array.isArray(d.sagas) ? d.sagas : []).filter(x => plainObject(x) && x.id > 0 && Array.isArray(x.films)).slice(0, 200).map(x => ({ id: Number(x.id), name: text(x.name, 80), thumb: text(x.thumb, 300), background: text(x.background, 300), fav: !!x.fav, late: !!x.late, films: x.films.filter(f => plainObject(f) && typeof f.id === 'string').slice(0, 60).map(f => ({ id: f.id.slice(0, 30), title: text(f.title, 150), date: text(f.date, 10) })) })),
+      people: (Array.isArray(d.people) ? d.people : []).filter(x => plainObject(x) && x.id > 0 && typeof x.name === 'string').slice(0, 300).map(x => ({ id: Number(x.id), name: text(x.name, 80), photo: text(x.photo, 300) })),
       progress: Object.fromEntries(Object.entries(obj(d.progress)).filter(([, x]) => plainObject(x) && x.pos >= 0 && x.dur > 0 && x.at > 0).slice(0, 400)),
       prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))), votes: Object.fromEntries(Object.entries(obj(d.votes)).filter(([, v]) => v >= 1 && v <= 10).slice(0, 2000)),
       seen: Object.fromEntries(Object.entries(obj(d.seen)).filter(([, v]) => plainObject(v)).slice(0, 1000).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).filter(([, x]) => x === 0 || x === 1))])) };
@@ -125,13 +128,35 @@ export function toggleList(item) {
   write(own('list'), on ? l.filter(x => x.id !== item.id) : [item, ...l]);
   return !on;
 }
+// Actores y directores favoritos.
+export const people = () => read(own('people'), []);
+export const inPeople = id => people().some(x => x.id === Number(id));
+export function togglePerson({ id, name, photo }) { const l = people(), on = inPeople(id); write(own('people'), on ? l.filter(x => x.id !== Number(id)) : [{ id: Number(id), name, photo: photo || '' }, ...l]); return !on; }
+// Títulos que no interesan: no salen en las filas, pero sí al buscarlos.
+let nopeRaw = null, nopeSet = new Set(); const nopeList = () => { let t = ''; try { t = localStorage.getItem(own('nope')) || ''; } catch { /* vacío */ } if (t !== nopeRaw) { nopeRaw = t; nopeSet = new Set(read(own('nope'), [])); } return nopeSet; };
+export const isNope = t => nopeList().has(t.type + t.id);
+export const setNope = (t, on) => write(own('nope'), [...read(own('nope'), []).filter(x => x !== t.type + t.id), ...(on ? [t.type + t.id] : [])].slice(-2000));
+export const nopeCount = () => nopeList().size;
+export const clearNope = () => write(own('nope'), []);
+// Sagas guardadas enteras, en Favoritos (fav), en Ver más tarde (late) o en las dos.
+export const sagas = () => { const l = read(own('sagas'), []); return Array.isArray(l) ? l : []; };
+export const sagaIn = (id, where) => !!sagas().find(x => x.id === Number(id))?.[where];
+export function setSaga(s, where, on) { const l = sagas(), old = l.find(x => x.id === s.id), x = { fav: false, late: false, ...old, ...s, [where]: on }; write(own('sagas'), [...(x.fav || x.late ? [x] : []), ...l.filter(y => y.id !== s.id)]); }
+// Cuántas se han visto y cuál toca: la primera sin ver que ya se ha estrenado.
+export function sagaState(x) { const { seen } = flags(), now = new Date().toLocaleDateString('sv'), out = x.films.filter(f => f.date && f.date <= now); return { seen: x.films.filter(f => seen.has(f.id)).length, all: x.films.length, next: out.find(f => !seen.has(f.id)) || null }; }
+// Ver más tarde: una lista aparte de los favoritos. Una película sale de ella al terminarla.
+export const laterList = () => read(own('later'), []);
+export const inLater = id => laterList().some(x => x.id === id);
+export function toggleLater(item) {
+  const l = laterList(), on = l.some(x => x.id === item.id); write(own('later'), on ? l.filter(x => x.id !== item.id) : [item, ...l]); return !on;
+}
 export const progress = key => read(own('progress'), {})[key];
 export function saveProgress(key, info, pos, dur) {
   if (!key || !(pos > 5) || !(dur > 0) || !isFinite(dur)) return;
   const all = read(own('progress'), {});
   all[key] = { ...info, key, pos, dur, done: pos / dur > 0.93, at: Date.now() };
   if (all[key].done && info?.type === 'series') setSeen(info.id, [key], true, false);
-  if (all[key].done && info?.type === 'movie' && info.id) setSeen(info.id, [info.id], true, false);
+  if (all[key].done && info?.type === 'movie' && info.id) { setSeen(info.id, [info.id], true, false); if (inLater(info.id)) write(own('later'), laterList().filter(x => x.id !== info.id)); }
   const keep = Object.values(all).sort((a, b) => b.at - a.at).slice(0, 400);
   write(own('progress'), Object.fromEntries(keep.map(x => [x.key, x]))); if (globalThis.dispatchEvent) dispatchEvent(new CustomEvent('nemo:saved', { detail: all[key] }));
 }
@@ -159,8 +184,8 @@ function seenMovies() { // las marcadas, y las que se han visto enteras salvo qu
 }
 let flagsOf = [], flagSet = null;
 export function flags() {
-  const now = [own('list'), ...['list', 'seen', 'progress'].map(n => { try { return localStorage.getItem(own(n)) || ''; } catch { return ''; } })];
-  if (!flagSet || now.some((x, i) => x !== flagsOf[i])) { flagsOf = now; flagSet = { fav: new Set(myList().map(x => x.id)), seen: seenMovies() }; }
+  const now = [own('list'), ...['list', 'later', 'seen', 'progress'].map(n => { try { return localStorage.getItem(own(n)) || ''; } catch { return ''; } })];
+  if (!flagSet || now.some((x, i) => x !== flagsOf[i])) { flagsOf = now; flagSet = { fav: new Set(myList().map(x => x.id)), late: new Set(laterList().map(x => x.id)), seen: seenMovies() }; }
   return flagSet;
 }
 export const resumeOf = id => recent().find(x => x.id === id && !x.done && !x.hidden && x.hash);

@@ -1,6 +1,13 @@
 Novedades
-- Si una fuente no funciona, Nemo prueba sola otra parecida y sigue por el mismo punto. Se puede quitar en Ajustes.
-- Favoritos se divide en Series y Películas.
+- Seguir en otro aparato: conecta la misma cuenta de Trakt en cada uno y pulsa «Sincronizar este perfil» en Ajustes › Claves y addons › Trakt.
+- Películas y Series enseñan muchos más títulos, cambian en cada visita y al final se pueden seguir cargando.
+- «Ver más» en las filas, también en «Recomendadas para ti».
+- «Lo que no me interesa»: quita anime, terror, realities… También desde el menú de cada carátula.
+- Ver más tarde, aparte de Favoritos.
+- Sagas: una página con todas, y se pueden guardar enteras para ver cuántas llevas y cuál te toca.
+- Actores y directores en Favoritos.
 
 Arreglos
-- «Cargar más» ya no te devuelve arriba del todo: se sigue por lo que acaba de llegar.
+- Las carátulas de Favoritos, categorías y buscador tienen un tamaño parecido al de Inicio.
+- «Sorpréndeme» respeta si has elegido películas o series.
+- El logo ya no se monta sobre los títulos al bajar.
