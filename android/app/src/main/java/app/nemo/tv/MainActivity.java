@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private SetupServer setup;
     private Updater updater;
     private Casting casting;
+    private Downloads downloads;
     private SetupServer receiver;
     private boolean phone, watching;
     private ValueCallback<Uri[]> picking;
@@ -104,6 +105,7 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(p.createIntent(), 7); return true; } catch (ActivityNotFoundException e) { picking = null; return false; }
             }
         });
+        downloads = new Downloads(getApplicationContext());
         casting = new Casting(this, new Casting.Listener() {
             @Override public void list(String json) { js("window.__castList && __castList(" + json + ")"); }
             @Override public void state(String json) { js("window.__castState && __castState(" + json + ")"); }
@@ -260,6 +262,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void player(String name, double a, double b) {
             runOnUiThread(() -> { if (name.equals("stop")) { place(0, 0, 0, 0, false); web.setBackgroundColor(BACK); } video.command(name, a, b); });
         }
+        /** Descargas: list, folder, add, drop y mobile. Pide y devuelve JSON. */
+        @JavascriptInterface public String down(String what, String value) { return downloads.run(what, value); }
         /** El vídeo en pequeño: dónde va, en partes de la pantalla. Con ancho 0 vuelve a ocuparla entera. */
         @JavascriptInterface public void mini(double x, double y, double w, double h, boolean over) { runOnUiThread(() -> place(x, y, w, h, over)); }
         /** Un trozo de un archivo en base64, para leer los capítulos sin descargarlo entero. */
@@ -269,6 +273,13 @@ public class MainActivity extends Activity {
                 String text = "";
                 try {
                     int max = (int) Math.min(length, 1 << 20);
+                    if (url.startsWith("file:")) { // un vídeo descargado
+                        java.io.File f = downloads.mine(url);
+                        byte[] b = new byte[(int) Math.max(0, Math.min(max, f == null ? 0 : f.length() - (long) start))];
+                        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) { r.seek((long) start); r.readFully(b); }
+                        js("__http(" + id + ",206," + JSONObject.quote(Base64.encodeToString(b, Base64.NO_WRAP)) + ")");
+                        return;
+                    }
                     JSONObject h = new JSONObject(headers).put("Range", "bytes=" + (long) start + "-" + ((long) start + max - 1));
                     HttpURLConnection c = connect("GET", new URL(url), h, "");
                     if (c.getResponseCode() == 206 || (c.getResponseCode() == 200 && start == 0)) {

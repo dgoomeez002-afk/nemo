@@ -216,7 +216,7 @@ final class NativePlayer {
             closeEye();
             eye = new MediaMetadataRetriever();
             eyeUrl = url;
-            eye.setDataSource(url, headers(new JSONObject(headers)));
+            if (url.startsWith("file:")) eye.setDataSource(android.net.Uri.parse(url).getPath()); else eye.setDataSource(url, headers(new JSONObject(headers)));
         }
         long us = (long) (second * 1e6);
         Bitmap b = Build.VERSION.SDK_INT >= 27 ? eye.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 216) : eye.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
