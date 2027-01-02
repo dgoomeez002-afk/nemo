@@ -405,7 +405,8 @@ export function play(media) {
     box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
     box.addEventListener('click', e => { if (mini && moved) { moved = false; e.stopPropagation(); e.preventDefault(); } }, true);
   }
-  const resized = () => place(), watch = native?.mini ? new MutationObserver(seat) : null; addEventListener('resize', resized); watch?.observe(document.body, { childList: true });
+  const resized = () => { place(); if (native?.mini) setTimeout(() => { sentAt = ''; place(); }, 700); }, // al girar el móvil, Android puede tardar en saber su tamaño nuevo
+     watch = native?.mini ? new MutationObserver(seat) : null; addEventListener('resize', resized); watch?.observe(document.body, { childList: true });
   box.big = grow; box.url = media.url; box.swap = () => { save(); close(true); };
   box.size = by => { const [a, b] = limits(); wide = Math.max(a, Math.min(b, box.offsetWidth * by)); store.setShared('mini.w', Math.round(wide)); place(); };
   function full() { if (tv) return; if (hand) { upright = !upright; return native.screen(!upright); } const e = document.documentElement, ask = e.requestFullscreen || e.webkitRequestFullscreen; if (!ask) return engine.video?.webkitEnterFullscreen?.(); if (document.fullscreenElement || document.webkitFullscreenElement) return unfull(); try { ask.call(e)?.catch?.(() => {}); } catch { /* no deja */ } } // el iPad sí deja con los controles de Nemo; el iPhone, solo el vídeo

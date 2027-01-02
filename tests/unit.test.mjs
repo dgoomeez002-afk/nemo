@@ -164,3 +164,17 @@ test('listas entre aparatos', () => {
   assert.deepEqual(merge(['a', 'b'], ['a', 'b'], ['a']), { push: [], drop: [], take: [], lose: ['b'] }); // quitado en el otro
   const k = ['saga|10', 'saga|404609', 'off|anime', 'off|terror', 'orden|movie-saga-series-person', 'movie|tmdb:1']; assert.deepEqual(parseNote(writeNote(k)).sort(), ['off|anime', 'off|terror', 'orden|movie-saga-series-person', 'saga|10', 'saga|404609']); assert.deepEqual(parseNote(''), []);
 });
+
+const { filesOf, isTitle, episode } = await import('../web/lib/mine.js');
+test('archivos propios de un título', () => {
+  const g = (name, ...files) => ({ name, files: files.map((n, i) => ({ name: n, link: name + n, size: i + 1 })) });
+  const movie = (titles, year, ...l) => filesOf([g('Enlaces guardados', ...l)], { titles, year }).map(f => f.name);
+  assert.deepEqual(movie(['John Wick'], 2014, 'John.Wick.2014.1080p.mkv', 'John.Wick.Chapter.2.2017.mkv', 'John Wick 2.mkv', 'John.Wick.mkv', '[Grupo] John Wick (2014) [Castellano].mkv', 'John.Wick.S01E01.mkv').sort(), ['John.Wick.2014.1080p.mkv', 'John.Wick.mkv', '[Grupo] John Wick (2014) [Castellano].mkv'].sort());
+  assert.deepEqual(movie(['El caballero oscuro', 'The Dark Knight'], 2008, 'The.Dark.Knight.Rises.2012.mkv', 'The.Dark.Knight.2008.UHD.mkv', 'El caballero oscuro 1080p.mkv', 'The Dark Knight Rises.mkv').length, 2);
+  assert.ok(isTitle('Amélie (2001).mkv', ['Amelie'], 2001)); assert.ok(!isTitle('Dark Matter S01E01.mkv', ['Dark'])); assert.ok(!isTitle('', ['Dark']));
+  assert.deepEqual([episode('Dark.S02E07.mkv'), episode('Dark 1x03.mkv'), episode('Dark 1920x1080.mkv'), episode('Dark T1 E12')], [{ s: 2, e: 7 }, { s: 1, e: 3 }, null, { s: 1, e: 12 }]);
+  const lib = [g('Dark.S01.1080p', '01 - S01E01.mkv', '02 - S01E02.mkv'), g('Dark Matter S01', 'Dark.Matter.S01E01.mkv'), g('Enlaces guardados', 'Dark.S02E01.mkv', 'Dark.mkv')];
+  assert.deepEqual(filesOf(lib, { titles: ['Dark'], series: true }).map(f => [f.ep.s, f.ep.e]), [[1, 1], [1, 2], [2, 1]]);
+  assert.equal(filesOf(lib, { titles: ['Dark'], series: true, s: 1, e: 2 }).length, 1);
+  assert.equal(filesOf([g('El faro (2024) 1080p', 'vídeo.mkv')], { titles: ['El faro'], year: 2024 }).length, 1);
+});

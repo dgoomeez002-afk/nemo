@@ -425,3 +425,6 @@ html:not(.tv) .menu>:first-child:not(.cont):not(:focus-visible){background:none}
 /* En el iPhone el fondo difuminado de la cabecera se pintaba encima del logotipo y lo dejaba borroso: el contenido va en su propia capa, por delante. */
 html:not(.tv) #bar:before{z-index:0}html:not(.tv) #bar>.brand,html:not(.tv) #bar>#side{position:relative;z-index:1}
 .downbox{gap:16px}.downsum{margin:0;font-weight:650}.downbox .downwhere{margin:0}.panel .dlrow{background:var(--raise)}
+/* Descargas en el menú. En el móvil, AllDebrid va dentro y Ajustes sube a la cabecera: seis sitios en vez de siete. */
+@media(max-width:900px){html:not(.tv) .tabs a.big{display:none!important}#side .round{width:42px;height:42px;min-width:0;min-height:0;padding:0}}.tabs .downlink{position:relative}.tabs .downlink.busy:after{top:5px;right:6px;width:8px;height:8px}@media(max-width:900px){.tabs .downlink.busy:after{top:4px;right:calc(50% - 17px)}}
+.downtop2{align-items:center;margin:0}.downtop2[hidden]{display:none}.downtop2 .downsum{flex:1 1 200px}.downtop2 button{min-height:0;padding:9px 16px}
