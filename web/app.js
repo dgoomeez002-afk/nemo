@@ -563,18 +563,20 @@ function filterBox(mine, out, idea) {
     groups[key] = () => { const l = list(); val.textContent = l.find(x => x[0] === f[key])?.[1] || ''; val.classList.toggle('set', on && f[key] !== zero[key]); row.replaceChildren(...l.map(([v, t]) => h('button', { 'data-v': String(v), 'aria-pressed': String(f[key] === v), onclick: () => { if (key === 'type' && v !== f.type) f.id = ''; f[key] = v; on = true; page = 1; paint(); row.querySelector(`[data-v="${v}"]`)?.focus({ preventScroll: true }); find(); } }, t))); };
     return el;
   };
-  const genres = () => store.kid() ? tmdb.genres(f.type) : tmdb.ALL[f.type];
-  const parts = []; parts.push(fold('type', 'Película o serie', () => [['movie', 'Películas'], ['series', 'Series']]), fold('id', 'Género', () => [['', 'Todos'], ...genres()]), fold('max', 'Duración', () => [[0, 'Da igual'], [95, 'Hasta 1 h 35'], [125, 'Hasta 2 h 5']]), fold('note', 'Nota', () => [[0, 'Cualquiera'], [7, 'Más de 7'], [8, 'Más de 8']]), fold('era', 'Época', () => ERAS));
+  const genres = () => store.kid() ? tmdb.genres(f.type) : tmdb.ALL[f.type] || [];
+  const parts = []; parts.push(fold('type', 'Qué buscas', () => [['movie', 'Películas'], ['series', 'Series'], ...(store.kid() ? [] : [['saga', 'Sagas']])]), fold('id', 'Género', () => [['', 'Todos'], ...genres()]), fold('max', 'Duración', () => [[0, 'Da igual'], [95, 'Hasta 1 h 35'], [125, 'Hasta 2 h 5']]), fold('note', 'Nota', () => [[0, 'Cualquiera'], [7, 'Más de 7'], [8, 'Más de 8']]), fold('era', 'Época', () => ERAS));
   const clear = h('button', { onclick: () => { f = { ...zero }; on = false; ask++; for (const x of parts) x.shut(); paint(); parts[0].firstChild.focus({ preventScroll: true }); idea(); } }, icon('close'), 'Quitar filtros'), luck = h('button', { class: 'luck', onclick: e => lucky(e.currentTarget) }, icon('dice'), 'Sorpréndeme');
   const open = h('button', { class: 'fopen', 'aria-expanded': 'false', onclick: () => open.setAttribute('aria-expanded', String(box.classList.toggle('open'))) }, icon('sliders'), 'Filtros', icon('next'));
   box.append(h('div', { class: 'fbtns' }, open, luck), h('div', { class: 'fbody' }, h('div', { class: 'lines' }, parts), clear));
-  function paint() { for (const k in groups) groups[k](); parts[2].hidden = f.type !== 'movie'; clear.hidden = !on; box.classList.toggle('used', on); }
+  function paint() { for (const k in groups) groups[k](); parts.forEach((x, i) => { if (i) x.hidden = f.type === 'saga'; }); if (f.type === 'series') parts[2].hidden = true; clear.hidden = !on; box.classList.toggle('used', on); }
   const pick = n => tmdb.pickSome(f.type, f.id, f.max, n, { era: eraOf(f.era), note: f.note });
   // Siempre del tipo que se ve elegido, aunque no se haya tocado ningún filtro. No repite lo que ya ha salido ni lo ya visto.
   const given = new Set(); async function lucky(b) { b.disabled = true; try {
+    if (f.type === 'saga') { const l = tmdb.mix(tmdb.sagas()); for (const x of l.slice(0, 8)) { const v = await tmdb.sagaCard(x); if (v.id) { go('#/saga/' + v.id); break; } } b.disabled = false; return; }
     let t = null, n = 1 + Math.floor(Math.random() * 15); for (let i = 0; i < 4 && !t; i++) { const raw = await pick(n), seen = store.flags().seen, l = tidy(raw).filter(x => !given.has(x.id) && !seen.has(x.id)); t = l[Math.floor(Math.random() * l.length)]; n = 1 + Math.floor(Math.random() * Math.min(15, raw.pages || 1)); } if (t) given.add(t.id);
     if (t) go(titleHash(t)); else toast('No hay nada con esos filtros.'); } catch (e) { toast(e.message); } b.disabled = false; }
   async function find() {
+    if (f.type === 'saga') { ask++; box.start(); return out.replaceChildren(h('div', { class: 'grid' }, tmdb.sagas().map(sagaLink))); }
     const me = ++ask, live = () => me === ask && mine === turn; box.start(); const grid = h('div', { class: twoUp() ? 'grid two' : 'grid' }), more = h('button', { onclick: () => add() }, 'Ver más'); out.replaceChildren(busy('Buscando…'));
     async function add() { if (more.getAttribute('aria-busy')) return; const ready = growing(more); let first = null, gone = false; try { const l = await pick(page++); if (!live()) return; if (page === 2) out.replaceChildren(grid, h('div', {}, more)); const cs = tidy(l).map(t => card(t, twoUp())); grid.append(...cs); gone = l.last || !l.length; first = cs[0] || (gone && grid.lastElementChild); if (!grid.children.length) out.replaceChildren(busy('No hay nada con esos filtros. Quita alguno.')); } catch (e) { if (live()) { page--; page === 1 ? out.replaceChildren(busy(e.message)) : toast(e.message); } } ready(first, gone); }
     await add();
@@ -690,18 +692,20 @@ function search(mine, q = '') {
     const of = (type, name) => async () => { const p = await his; return p ? Object.assign(p.items.filter(t => t.type === type), { title: `${name} de ${p.name}` }) : []; };
     const rows = [...(on ? [['Películas', of('movie', 'Películas')], ['Series', of('series', 'Series')], ['Resultados', async () => { const l = await ask1; await his; return l; }]] : []), ...(all || !on ? addons : [])];
     if (!rows.length) return out.replaceChildren(note('Aún no hay dónde buscar', 'Conecta TMDB o añade un addon con buscador.', link('#/ajustes', 'Abrir Ajustes', 'main')));
-    const got = rows.map(() => null), errors = []; let left = rows.length;
+    const got = rows.map(() => null), errors = []; let left = rows.length + 1, sets = [];
     const draw = () => {
-      if (!live()) return; const any = got.some(l => l?.length) || !!who?.people.length; if (left && !any) { if (!out.querySelector('.found')) out.replaceChildren(busy('Buscando…')); return; } // lo anterior se queda hasta tener algo nuevo
+      if (!live()) return; const any = got.some(l => l?.length) || !!who?.people.length || !!sets.length; if (left && !any) { if (!out.querySelector('.found,.shelf')) out.replaceChildren(busy('Buscando…')); return; } // lo anterior se queda hasta tener algo nuevo
       const held = out.contains(document.activeElement);
       const faces = who?.people.length ? shelf('Actores y directores', who.people.map(actor)) : null, rest = got.map((l, i) => l?.length ? found(l.title || rows[i][0], l) : null);
-      out.replaceChildren(...[who?.top && faces, ...rest.slice(0, on ? 3 : 0), !who?.top && faces, ...rest.slice(on ? 3 : 0)].filter(Boolean), ...errors.map(e => busy(e)), ...(left ? [busy(addons.length && (all || !on) ? 'Buscando en tus addons…' : 'Buscando…')] : any ? [] : [busy(`Sin resultados para «${text}».`)]), ...(!left && !all && on && addons.length ? [busy('Pulsa Buscar para mirar también en tus addons.')] : []));
+      const group = sets.length ? shelf('Sagas', sets.map(sagaLink)) : null;
+      out.replaceChildren(...[who?.top && faces, group, ...rest.slice(0, on ? 3 : 0), !who?.top && faces, ...rest.slice(on ? 3 : 0)].filter(Boolean), ...errors.map(e => busy(e)), ...(left ? [busy(addons.length && (all || !on) ? 'Buscando en tus addons…' : 'Buscando…')] : any ? [] : [busy(`Sin resultados para «${text}».`)]), ...(!left && !all && on && addons.length ? [busy('Pulsa Buscar para mirar también en tus addons.')] : []));
       if (held) out.querySelector('.card')?.focus({ preventScroll: true });
     };
     shown = text; whole = !!all; draw();
+    (on ? tmdb.searchSagas(text) : Promise.resolve([])).then(l => { sets = l; }, () => {}).finally(() => { left--; draw(); });
     await Promise.all(rows.map(([n, f], i) => f().then(l => { got[i] = Object.assign(l.slice(0, 60), { title: l.title }); }, e => { if (live()) { errors.push(`${n}: ${e.message}`); shown = null; } }).finally(() => { left--; draw(); })));
   }
-  const input = h('input', { type: 'search', value: q, placeholder: 'Película, serie o actor', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
+  const input = h('input', { type: 'search', value: q, placeholder: store.kid() ? 'Película o serie' : 'Película, serie, saga o actor', 'aria-label': 'Buscar', enterkeyhint: 'search', autocomplete: 'off', oninput: () => { clearTimeout(timer); const v = input.value.trim(); timer = setTimeout(() => run(v.length > 1 ? v : '', false), 350); } });
   const top = h('div', { class: 'seek' }, h('form', { class: 'line', onsubmit: e => { e.preventDefault(); const v = input.value.trim(); if (v) { run(v, true); if (!tv && matchMedia('(pointer:coarse)').matches) input.blur(); } } }, input, h('button', { class: 'main' }, 'Buscar')));
   const filters = store.secret('tmdb') ? filterBox(mine, out, () => run('')) : null, page = h('div', { class: 'finder' }, h('div', { class: 'fleft' }, top, filters), out); out.classList.add('fright');
   // Al filtrar se deja de buscar por nombre: lo pendiente no debe tapar los resultados.
