@@ -1066,7 +1066,7 @@ async function downPage(mine) {
   if (!canSave()) return go('#/'); downs = await native.down('list'); let where = await native.down('folder'); if (mine !== turn) return;
   const rows = new Map(), box = h('div', { class: 'opts downs' }), path = h('strong', {}, where), empty = note('No hay descargas', store.secret('alldebrid') ? 'Abre tus archivos de AllDebrid y pulsa «Descargar». Después se ven aquí, también sin conexión.' : 'Conecta tu cuenta de AllDebrid para descargar tus archivos y verlos sin conexión.', link(store.secret('alldebrid') ? '#/alldebrid' : '#/ajustes', store.secret('alldebrid') ? 'Ver mis archivos' : 'Conectar', 'main'));
   const row = x => {
-    const text = h('small', {}), line = h('i', {}), acts = h('div', { class: 'actions' }), el = h('div', { class: 'down' }, h('div', { class: 'downtop' }, h('strong', {}, x.name), text), h('span', { class: 'downbar' }, line), acts); let was = '';
+    const text = h('small', {}), line = h('i', {}), acts = h('div', { class: 'actions' }), el = h('div', { class: 'dlrow' }, h('div', { class: 'downtop' }, h('strong', {}, x.name), text), h('span', { class: 'downbar' }, line), acts); let was = '';
     el.paint = x => {
       text.textContent = downSay(x); line.style.width = (x.state === 'lista' ? 100 : pctOfDown(x)) + '%'; el.dataset.state = x.state; if (was === x.state) return; was = x.state; const had = acts.contains(document.activeElement);
       const b = (name, fn, main) => h('button', { class: main ? 'main' : null, onclick: e => fn(e.currentTarget) }, name), again2 = name => b(name, async me => { me.setAttribute('aria-busy', 'true'); await download(x).catch(() => {}); me.removeAttribute('aria-busy'); }, true);
