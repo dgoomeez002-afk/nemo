@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
                 if (name.equalsIgnoreCase("Authorization") && !home.equalsIgnoreCase(url.getHost())) continue;
                 c.setRequestProperty(name, headers.getString(name));
             }
-            if (method.equals("POST")) {
+            if (method.equals("POST") || method.equals("PUT")) {
                 c.setDoOutput(true);
                 c.getOutputStream().write(body.getBytes("UTF-8"));
             }

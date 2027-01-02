@@ -106,7 +106,8 @@ export async function sagaCard(x) {
   sagaKept[x.id] = v; try { localStorage.setItem('nemo.sagacards', JSON.stringify(sagaKept)); } catch { /* sin sitio */ } return v;
 }
 export const findSagas = async q => ((await api('/search/collection', { query: q })).results || []).filter(c => c.backdrop_path || c.poster_path).map(c => ({ id: c.id, name: sagaTitle(c.name), thumb: img(c.backdrop_path || c.poster_path, 'w500'), background: img(c.backdrop_path, 'w1280'), overview: c.overview || '' }));
-export async function saga(id) { const d = await api('/collection/' + Number(id)); return { id: d.id, thumb: img(d.backdrop_path || d.poster_path, 'w500'), name: sagaTitle(d.name), overview: d.overview || '', background: img(d.backdrop_path, 'w1280'), movies: await screen((d.parts || []).sort((a, b) => (a.release_date || '9').localeCompare(b.release_date || '9')).map(x => item(x, 'movie'))) }; }
+export const face = async id => { const d = await api('/person/' + Number(id)); return d?.name ? { id: d.id, name: d.name, photo: img(d.profile_path, 'w185') || '' } : null; };
+export async function saga(id) { const d = await api('/collection/' + Number(id)); return { id: d.id, poster: img(d.poster_path, 'w342'), thumb: img(d.backdrop_path || d.poster_path, 'w500'), name: sagaTitle(d.name), overview: d.overview || '', background: img(d.backdrop_path, 'w1280'), movies: await screen((d.parts || []).sort((a, b) => (a.release_date || '9').localeCompare(b.release_date || '9')).map(x => item(x, 'movie'))) }; }
 export const trending = (type, page = 1, span = 'week') => kid() ? genre(type || 'movie', type === 'series' ? 10762 : 10751, page) : list(`/trending/${type === 'series' ? 'tv' : type === 'movie' ? 'movie' : 'all'}/${span}`, type, { page });
 export const top10 = async () => (await trending('', 1, 'day')).slice(0, 10);
 export const similar = (t, page = 1) => list(`/${t.type === 'series' ? 'tv' : 'movie'}/${t.id.slice(5)}/recommendations`, t.type, { page });

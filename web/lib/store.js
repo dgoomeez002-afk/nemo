@@ -104,7 +104,7 @@ export function checkDump(o) {
     const d = o.data[id || '-'] || {}, obj = v => plainObject(v) ? v : {};
     const titles = l => (Array.isArray(l) ? l : []).filter(x => plainObject(x) && typeof x.id === 'string' && typeof x.type === 'string').slice(0, 1000);
     data[id || '-'] = { list: titles(d.list), later: titles(d.later), nope: (Array.isArray(d.nope) ? d.nope : []).filter(x => typeof x === 'string').slice(0, 2000),
-      sagas: (Array.isArray(d.sagas) ? d.sagas : []).filter(x => plainObject(x) && x.id > 0 && Array.isArray(x.films)).slice(0, 200).map(x => ({ id: Number(x.id), name: text(x.name, 80), thumb: text(x.thumb, 300), background: text(x.background, 300), fav: !!x.fav, late: !!x.late, films: x.films.filter(f => plainObject(f) && typeof f.id === 'string').slice(0, 60).map(f => ({ id: f.id.slice(0, 30), title: text(f.title, 150), date: text(f.date, 10) })) })),
+      sagas: (Array.isArray(d.sagas) ? d.sagas : []).filter(x => plainObject(x) && x.id > 0 && Array.isArray(x.films)).slice(0, 200).map(x => ({ id: Number(x.id), name: text(x.name, 80), thumb: text(x.thumb, 300), poster: text(x.poster, 300), background: text(x.background, 300), fav: !!x.fav, late: !!x.late, films: x.films.filter(f => plainObject(f) && typeof f.id === 'string').slice(0, 60).map(f => ({ id: f.id.slice(0, 30), title: text(f.title, 150), date: text(f.date, 10) })) })),
       people: (Array.isArray(d.people) ? d.people : []).filter(x => plainObject(x) && x.id > 0 && typeof x.name === 'string').slice(0, 300).map(x => ({ id: Number(x.id), name: text(x.name, 80), photo: text(x.photo, 300) })),
       progress: Object.fromEntries(Object.entries(obj(d.progress)).filter(([, x]) => plainObject(x) && x.pos >= 0 && x.dur > 0 && x.at > 0).slice(0, 400)),
       prefs: Object.fromEntries(Object.entries(obj(d.prefs)).filter(([k, v]) => k !== 'width' && ['string', 'number', 'boolean'].includes(typeof v))), tracks: Object.fromEntries(Object.entries(obj(d.tracks)).filter(([, v]) => plainObject(v))), votes: Object.fromEntries(Object.entries(obj(d.votes)).filter(([, v]) => v >= 1 && v <= 10).slice(0, 2000)),
@@ -125,30 +125,43 @@ export const myList = () => read(own('list'), []);
 export const inList = id => myList().some(x => x.id === id);
 export function toggleList(item) {
   const l = myList(), on = l.some(x => x.id === item.id);
-  write(own('list'), on ? l.filter(x => x.id !== item.id) : [item, ...l]);
+  write(own('list'), on ? l.filter(x => x.id !== item.id) : [item, ...l]); told();
   return !on;
 }
 // Actores y directores favoritos.
 export const people = () => read(own('people'), []);
 export const inPeople = id => people().some(x => x.id === Number(id));
-export function togglePerson({ id, name, photo }) { const l = people(), on = inPeople(id); write(own('people'), on ? l.filter(x => x.id !== Number(id)) : [{ id: Number(id), name, photo: photo || '' }, ...l]); return !on; }
+export function togglePerson({ id, name, photo }) { const l = people(), on = inPeople(id); write(own('people'), on ? l.filter(x => x.id !== Number(id)) : [{ id: Number(id), name, photo: photo || '' }, ...l]); told(); return !on; }
 // Títulos que no interesan: no salen en las filas, pero sí al buscarlos.
 let nopeRaw = null, nopeSet = new Set(); const nopeList = () => { let t = ''; try { t = localStorage.getItem(own('nope')) || ''; } catch { /* vacío */ } if (t !== nopeRaw) { nopeRaw = t; nopeSet = new Set(read(own('nope'), [])); } return nopeSet; };
 export const isNope = t => nopeList().has(t.type + t.id);
-export const setNope = (t, on) => write(own('nope'), [...read(own('nope'), []).filter(x => x !== t.type + t.id), ...(on ? [t.type + t.id] : [])].slice(-2000));
+export const setNope = (t, on) => { write(own('nope'), [...read(own('nope'), []).filter(x => x !== t.type + t.id), ...(on ? [t.type + t.id] : [])].slice(-2000)); told(); };
+export const nopes = () => [...nopeList()];
 export const nopeCount = () => nopeList().size;
-export const clearNope = () => write(own('nope'), []);
+export const clearNope = () => { write(own('nope'), []); told(); };
+// Lo que llega de otro aparato, de golpe: cada clave con sus datos, y las que se han quitado allí.
+export function applyLists(where, add, lose) {
+  const gone = new Set(lose), split = k => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; }; if (!add.length && !gone.size) return;
+  if (where === 'nope') { const s = new Set(nopes()); for (const [k] of add) s.add(k.replace('|', '')); for (const k of gone) s.delete(k.replace('|', '')); return write(own('nope'), [...s].slice(-2000)); }
+  const name = where === 'fav' ? 'list' : 'later', old = read(own(name), []).filter(x => !gone.has(x.type + '|' + x.id)), titles = add.filter(([k]) => /^(movie|series)\|/.test(k)).map(x => x[1]).filter(x => !old.some(y => y.id === x.id && y.type === x.type)); write(own(name), [...titles, ...old]);
+  if (where === 'fav') { const ps = people().filter(x => !gone.has('person|' + x.id)), more = add.filter(([k]) => k.startsWith('person|')).map(x => x[1]).filter(x => !ps.some(y => y.id === x.id)); write(own('people'), [...more, ...ps]); for (const [k] of add) { const [t, v] = split(k); if (t === 'off') setPref('off.' + v, true); } for (const k of gone) { const [t, v] = split(k); if (t === 'off') setPref('off.' + v, undefined); } }
+  for (const [k, s] of add) if (k.startsWith('saga|')) putSaga(sagaData(s), where, true); for (const k of gone) { const [t, v] = split(k), s = t === 'saga' && sagas().find(x => x.id === Number(v)); if (s) putSaga(s, where, false); }
+}
+const told = () => { if (globalThis.dispatchEvent) dispatchEvent(new Event('nemo:lists')); }; // algo ha cambiado aquí
+export const sagaData = s => ({ id: s.id, name: s.name, thumb: s.thumb || '', poster: s.poster || '', background: s.background || '', films: s.movies.map(m => ({ id: m.id, title: m.title, date: m.date || '' })) });
 // Sagas guardadas enteras, en Favoritos (fav), en Ver más tarde (late) o en las dos.
 export const sagas = () => { const l = read(own('sagas'), []); return Array.isArray(l) ? l : []; };
 export const sagaIn = (id, where) => !!sagas().find(x => x.id === Number(id))?.[where];
-export function setSaga(s, where, on) { const l = sagas(), old = l.find(x => x.id === s.id), x = { fav: false, late: false, ...old, ...s, [where]: on }; write(own('sagas'), [...(x.fav || x.late ? [x] : []), ...l.filter(y => y.id !== s.id)]); }
+export const setSaga = (s, where, on) => { putSaga(s, where, on); told(); };
+function putSaga(s, where, on) { const l = sagas(), old = l.find(x => x.id === s.id), x = { fav: false, late: false, ...old, ...s, [where]: on }; write(own('sagas'), [...(x.fav || x.late ? [x] : []), ...l.filter(y => y.id !== s.id)]); }
+export const keepSaga = s => write(own('sagas'), sagas().map(x => x.id === s.id ? { ...x, ...s } : x));
 // Cuántas se han visto y cuál toca: la primera sin ver que ya se ha estrenado.
 export function sagaState(x) { const { seen } = flags(), now = new Date().toLocaleDateString('sv'), out = x.films.filter(f => f.date && f.date <= now); return { seen: x.films.filter(f => seen.has(f.id)).length, all: x.films.length, next: out.find(f => !seen.has(f.id)) || null }; }
 // Ver más tarde: una lista aparte de los favoritos. Una película sale de ella al terminarla.
 export const laterList = () => read(own('later'), []);
 export const inLater = id => laterList().some(x => x.id === id);
 export function toggleLater(item) {
-  const l = laterList(), on = l.some(x => x.id === item.id); write(own('later'), on ? l.filter(x => x.id !== item.id) : [item, ...l]); return !on;
+  const l = laterList(), on = l.some(x => x.id === item.id); write(own('later'), on ? l.filter(x => x.id !== item.id) : [item, ...l]); told(); return !on;
 }
 export const progress = key => read(own('progress'), {})[key];
 export function saveProgress(key, info, pos, dur) {
@@ -203,7 +216,9 @@ export function following() {
 }
 export const opened = (id, label) => { const [, s, e] = /^T(\d+) E(\d+)$/.exec(label) || []; return Object.entries(read(own('seen'), {})[id] || {}).some(([k, v]) => v && k.endsWith(`:${s}:${e}`)) || recent().some(x => x.id === id && String(x.sub || '').split(' · ')[0] === label); };
 export const pref = (k, d) => read(own('prefs'), {})[k] ?? d;
-export const setPref = (k, v) => write(own('prefs'), { ...read(own('prefs'), {}), [k]: v });
+// Todo lo marcado como visto, para subirlo la primera vez: [serie o película, clave].
+export const allSeen = () => Object.entries(read(own('seen'), {})).flatMap(([id, m]) => Object.entries(m).filter(([, v]) => v).map(([k]) => [id, k]));
+export const setPref = (k, v) => { write(own('prefs'), { ...read(own('prefs'), {}), [k]: v }); if (k.startsWith('off.')) told(); };
 // Ajustes del aparato, iguales para todos los perfiles.
 export const shared = (k, d) => read('nemo.shared', {})[k] ?? d;
 export const setShared = (k, v) => write('nemo.shared', { ...read('nemo.shared', {}), [k]: v });

@@ -19,9 +19,9 @@ if (!app.requestSingleInstanceLock()) app.quit();
 const mine = e => { if (!e.senderFrame?.url.startsWith('nemo://app/')) throw new Error('Origen no permitido'); };
 ipcMain.handle('http', async (e, { method, url, headers, body }) => {
   mine(e);
-  if (!isWeb(url) || !['GET', 'POST', 'DELETE'].includes(method)) return { status: 0, text: '' };
+  if (!isWeb(url) || !['GET', 'POST', 'PUT', 'DELETE'].includes(method)) return { status: 0, text: '' };
   try {
-    const r = await net.fetch(url, { method, headers: JSON.parse(headers), body: method === 'POST' ? body : undefined, credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    const r = await net.fetch(url, { method, headers: JSON.parse(headers), body: method === 'POST' || method === 'PUT' ? body : undefined, credentials: 'omit', signal: AbortSignal.timeout(20000) });
     return { status: r.status, text: await r.text() };
   } catch { return { status: 0, text: '' }; }
 });

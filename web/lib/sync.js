@@ -3,6 +3,7 @@ import { NetError } from './http.js';
 import * as store from './store.js';
 import * as trakt from './trakt.js';
 import { meta } from './tmdb.js';
+import { lists } from './synclists.js';
 
 const KEY = 'nemo.trakt', CAP = 79.5; // desde el 80 %, Trakt da el vídeo por visto y deja de guardar el punto
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
@@ -86,12 +87,23 @@ export function plan(remote, local, { watched = new Map(), busy = {}, now = Date
 }
 async function history(since) {
   const out = new Map(); // tipo+id+episodio: cuándo se vio
-  for (let p = 1; p <= 10; p++) {
+  for (let p = 1; p <= 20; p++) {
     const r = await trakt.call(`/sync/history?limit=100&page=${p}` + (since ? '&start_at=' + new Date(since).toISOString() : ''), { auth: true }); if (r.status !== 200 || !Array.isArray(r.data)) throw new Error(trakt.why(r.status));
     let news = 0; for (const x of r.data) { const t = x.movie || x.show, n = t?.ids?.tmdb; if (!n) continue; const k = (x.movie ? 'movie' : 'series') + 'tmdb:' + n + (x.episode ? `:${x.episode.season}:${x.episode.number}` : ''), at = Date.parse(x.watched_at) || 0; if (!out.has(k)) { news++; out.set(k, { at, id: 'tmdb:' + n, vid: x.movie ? 'tmdb:' + n : `${t.ids.imdb || 'tmdb:' + n}:${x.episode.season}:${x.episode.number}` }); } }
     if (!r.data.length || !news) break;
   }
   return out;
+}
+// La primera vez se sube lo que ya estaba marcado como visto aquí y no está en Trakt, con la fecha de su estreno.
+async function upSeen(hist) {
+  const have = new Set(hist.keys()), movies = [], shows = new Map();
+  for (const [id, key] of store.allSeen()) {
+    const ids = idsOf(id), ep = partOf(key); if (!ids) continue;
+    if (!ep) { if (!have.has('movie' + id)) movies.push({ ids, watched_at: 'released' }); continue; }
+    if (have.has(`series${id}:${ep.season}:${ep.number}`)) continue; const s = shows.get(id) || new Map(); shows.set(id, s); s.set(ep.season, [...(s.get(ep.season) || []), { number: ep.number, watched_at: 'released' }]);
+  }
+  const all = [...shows].map(([id, s]) => ({ ids: idsOf(id), seasons: [...s].map(([number, episodes]) => ({ number, episodes })) }));
+  for (let i = 0; i < Math.max(movies.length, all.length); i += 50) { const r = await trakt.call('/sync/history', { auth: true, body: { movies: movies.slice(i, i + 50), shows: all.slice(i, i + 50) } }); if (!fine(r.status)) throw new Error(trakt.why(r.status)); await pause(1100); }
 }
 const label = p => { const [, s, e] = p.split(':'); return `T${s} E${e}`; };
 let busyPull = null, pulled = 0, changed = () => {};
@@ -100,7 +112,8 @@ export function pull(force) {
   const who = store.profile().id, here = () => on() && store.profile().id === who && !document.querySelector('.player'); pulled = Date.now();
   return busyPull = flush().then(() => line(async () => {
     if (!here()) return false;
-    const began = Date.now(), before = read(), hist = await history(before.last ? before.last - 3600000 : 0), remote = await playback(); if (!here()) return false;
+    const began = Date.now(), before = read(), act = (await trakt.call('/sync/last_activities', { auth: true })).data || {}, mark = [act.movies?.watched_at, act.episodes?.watched_at].join(),
+      hist = !before.up || !act.movies || mark !== before.mark ? await history(0) : new Map(), remote = await playback(); if (!here()) return false;
     const old = store.stamp(), busy = read().q || {};
     store.addSeen([...hist.values()].filter(x => !Object.values(busy).some(b => b.op === 'seen' && !b.yes && b.vids.includes(x.vid))).map(x => [x.id, x.vid]));
     const { take, hide, fresh } = plan(remote, store.entries(), { watched: new Map([...hist].map(([k, x]) => [k, x.at])), busy, full: remote.length < 100 }), put = [];
@@ -117,13 +130,19 @@ export function pull(force) {
     if (!here()) return false;
     store.mergeProgress(put, hide); change(o => { o.last = began; if (!before.last) for (const x of fresh.slice(0, 20).reverse()) o.q[x.key] = { op: 'play', key: x.key, type: x.type, id: x.id, pct: pctOf(x) }; });
     if (!before.last && fresh.length) setTimeout(flush, 0);
-    if (store.stamp() !== old) changed(put.map(x => x.id)); return true;
+    if (!before.up) await upSeen(hist);
+    change(o => { o.up = 1; o.mark = mark; }); const moved = store.stamp() !== old;
+    const state = read().lists || {}, news = await lists(state, here).finally(() => { if (on() && store.profile().id === who) change(o => { o.lists = state; }); });
+    if (moved || news) changed(put.map(x => x.id), news); return true;
   })).finally(() => { busyPull = null; });
 }
-const quiet = () => { pull().catch(() => {}); };
+let failed = ''; export const error = () => failed;
+const quiet = () => { pull().then(() => { if (pulled) failed = ''; }, e => { failed = e.message; }); };
+// Al cambiar una lista se espera un momento, por si se cambian varias cosas seguidas.
+let soonT = 0; const later = () => { clearTimeout(soonT); if (on()) soonT = setTimeout(() => pull(true).then(() => { failed = ''; }, e => { failed = e.message; }), 4000); };
 export const soon = quiet;
 export function start(onchange) {
-  changed = onchange; addEventListener('nemo:saved', e => note(e.detail));
+  changed = onchange; addEventListener('nemo:saved', e => note(e.detail)); addEventListener('nemo:lists', later);
   let was = false; new MutationObserver(() => { const now = document.documentElement.classList.contains('playing'); if (was && !now) flush(); was = now; }).observe(document.documentElement, { attributeFilter: ['class'] });
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); else quiet(); }); addEventListener('online', quiet); setInterval(() => { if (!document.hidden) quiet(); }, 300000);
 }

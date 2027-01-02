@@ -128,7 +128,7 @@ function lazyShelf(name, load, mine, up, draw = card) {
       const items = tidy(await load(1)); if (mine !== turn) return; const endless = store.pref('home.endless', false) && load.length > 0;
       items.length ? s.lastChild.replaceChildren(...add(items.slice(0, endless ? 100 : 30))) : s.remove();
       // «Ver más»: la misma fila en una página entera que sigue cargando.
-      if (load.length > 0 && items.length > 5 && !s.classList.contains('found')) { moreOf.set(name, load); const to = '#/fila/' + enc(name); s.firstChild.append(h('a', { class: 'seeall', href: to, tabindex: '-1' }, 'Ver más')); if (!endless) s.lastChild.append(h('a', { class: 'card world seecard', href: to, 'aria-label': 'Ver más de ' + name }, h('span', { class: 'art' }, h('b', {}, 'Ver más')))); }
+      if (load.length > 0 && items.length > 5 && !s.classList.contains('found')) { moreOf.set(name, load); const to = '#/fila/' + enc(name); s.firstChild.append(h('a', { class: 'seeall', href: to, tabindex: '-1' }, 'Ver más')); if (!endless) s.lastChild.append(h('a', { class: 'card world seecard' + (tall() || up === true ? ' tall' : ''), href: to, 'aria-label': 'Ver más de ' + name }, h('span', { class: 'art' }, h('b', {}, 'Ver más')))); }
       // Catálogo infinito: al acercarse al final de la fila se pide la página siguiente.
       if (endless) s.lastChild.addEventListener('scroll', async () => {
         const r = s.lastChild; if (more || page >= 25 || r.scrollLeft < r.scrollWidth - r.clientWidth * 2.2) return; more = true;
@@ -184,7 +184,7 @@ function whole(s) {
   new ResizeObserver(fit).observe(row); row.addEventListener('scroll', () => s.classList.toggle('atend', row.scrollTop + row.clientHeight > row.scrollHeight - 8), { passive: true });
 }
 // ---------- sagas ----------
-const PLACE = { fav: 'favoritos', late: 'Ver más tarde' }, sagaData = s => ({ id: s.id, name: s.name, thumb: s.thumb || '', background: s.background || '', films: s.movies.map(m => ({ id: m.id, title: m.title, date: m.date || '' })) });
+const PLACE = { fav: 'favoritos', late: 'Ver más tarde' }, sagaData = store.sagaData;
 // Al guardar una película que es de una saga se pregunta si se guarda entera. Con la saga ya guardada, no.
 async function offerSaga(t, where) {
   if (t.type !== 'movie' || !/^tmdb:/.test(t.id) || store.kid() || !store.secret('tmdb')) return; const at = location.hash, when = Date.now();
@@ -195,7 +195,12 @@ async function offerSaga(t, where) {
   } catch { /* sin conexión: se queda solo la película */ }
 }
 // Una saga guardada: cuántas llevas vistas y la que toca.
-function savedSaga(x) { const a = sagaLink(x), { seen, all, next } = store.sagaState(x); a.querySelector('b').append(h('small', {}, `${seen} de ${all} vistas · ` + (next ? (seen ? 'Sigue con ' : 'Empieza por ') + next.title : seen === all ? 'Entera' : 'Falta por estrenar'))); return a; }
+function savedSaga(x) {
+  const { seen, all, next } = store.sagaState(x), count = `${seen} de ${all} vistas`, say = next ? (seen ? 'Sigue con ' : 'Empieza por ') + next.title : seen === all ? 'Entera' : 'Falta por estrenar'; if (!tall()) { const a = sagaLink(x); a.querySelector('b').append(h('small', {}, count + ' · ' + say)); return a; }
+  // Con las carátulas en vertical, la saga también.
+  const art = h('span', { class: 'art' }, h('span', { class: 'many' }, `${seen} de ${all}`)), put = src => { const p = image(src); if (p) art.prepend(p); }; if (x.poster) put(x.poster); else tmdb.saga(x.id).then(s => { if (s.poster) { x.poster = s.poster; store.keepSaga(x); put(s.poster); } }, () => {});
+  const a = h('a', { class: 'card tall sagatall', 'data-spot': true, href: '#/saga/' + x.id, 'aria-label': 'Saga ' + x.name + '. ' + count }, art, h('span', { class: 'name keep' }, x.name, h('small', {}, say))); a.item = { title: x.name, overview: count + '. ' + say + '.', adLink: true, background: x.background }; return a;
+}
 const savedSagas = where => store.sagas().filter(x => x[where] && (where === 'fav' || store.sagaState(x).seen < x.films.length)).map(savedSaga); // de Ver más tarde sale al terminarla
 const sagaLink = x => {
   const art = h('span', { class: 'art' }, h('b', {}, x.name)), a = h('a', { class: 'card world saga', 'data-spot': true, href: '#/saga/' + x.id }, art), put = v => { const pic = image(v.thumb || v.background); if (pic) art.prepend(pic); if (v.n) art.append(h('span', { class: 'many' }, v.n + ' películas')); Object.assign(a.item, { background: v.background, overview: v.overview }); if (spotFor === a.item) backdrop(v.background); };
@@ -1328,16 +1333,17 @@ function settings(mine, part) {
     if (trakt.linked()) {
       const on = sync2.on(), at = sync2.last(), other = !on && trakt.owner() != null && store.profiles().find(p => p.id === trakt.owner());
       const flip = async () => { sync2.reset(); await trakt.setOwner(on ? null : store.profile().id); trDraw(); hold(trBox); if (!on) go2(); };
-      const go2 = async () => { try { if (!store.secret('tmdb')) throw new Error('Conecta antes TMDB: hace falta para reconocer cada título.'); toast('Sincronizando…'); await sync2.pull(true); toast('Sincronizado.'); if (mine === turn) { trDraw(); hold(trBox); } } catch (e) { toast(e.message); } };
+      const go2 = async () => { try { if (!store.secret('tmdb')) throw new Error('Conecta antes TMDB: hace falta para reconocer cada título.'); toast('Sincronizando…'); await sync2.pull(true); toast(`Sincronizado: ${store.myList().length + store.people().length} favoritos y ${store.laterList().length} para más tarde.`); if (mine === turn) { trDraw(); hold(trBox); } } catch (e) { toast(e.message); } };
       return trBox.replaceChildren(h('p', {}, 'Conectado. En Inicio salen «Recomendadas para ti» y «Más vistas este mes», y en cada ficha, los comentarios.'),
-        h('h3', {}, 'Seguir en otro aparato'), h('p', {}, on ? 'Lo que dejas a medias en este perfil sale en tus otros aparatos, y al revés.' + (at ? ' Última vez: ' + new Date(at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : '') : 'Empieza en el PC y sigue en el móvil o en la tele. Enciéndelo en cada aparato, con la misma cuenta. Trakt guarda qué ves y por dónde vas.' + (other ? ` Ahora sincroniza el perfil ${other.name}.` : '')),
+        h('h3', {}, 'Seguir en otro aparato'), h('p', {}, on ? 'Este perfil está igual en todos tus aparatos: lo que dejas a medias, lo visto, Favoritos, Ver más tarde, sagas, actores y lo que no te interesa.' + (at ? ' Última vez: ' + new Date(at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : '') : 'Lo que dejas a medias, lo visto y tus listas, igual en el PC, el móvil y la tele. Enciéndelo en cada aparato, con la misma cuenta. Trakt guarda qué ves y crea tres listas privadas llamadas «Nemo».' + (other ? ` Ahora sincroniza el perfil ${other.name}.` : '')),
+        on && sync2.error() ? h('p', { class: 'bad' }, 'La última vez falló: ' + sync2.error()) : '',
         h('div', { class: 'actions' }, on ? h('button', { class: 'main', onclick: go2 }, 'Sincronizar ahora') : null, h('button', { class: on ? '' : 'main', onclick: flip }, on ? 'Dejar de sincronizar' : 'Sincronizar este perfil'), h('button', { onclick: async () => { sync2.reset(); await trakt.drop(); fresh2(); again(); } }, 'Desconectar')));
     }
     const linkBtn = h('button', { class: 'main', onclick: async () => {
       asking = 'tr'; trBox.replaceChildren(busy('Pidiendo un código…')); hold(trBox);
       try { const d = await trakt.ask(), site = webUrl(d.verification_url) || 'https://trakt.tv/activate';
         trBox.replaceChildren(h('p', {}, 'Entra en ', tv ? site.replace(/^https?:\/\//, '') : h('a', { href: site, target: '_blank', rel: 'noopener noreferrer' }, site.replace(/^https?:\/\//, '')), ' y escribe:'), h('div', { class: 'pair' }, tv ? qr(site) : null, h('p', { class: 'pin' }, d.user_code)), busy('Esperando tu confirmación…'));
-        if (await trakt.wait(d, () => mine === turn)) { sync2.reset(); await trakt.setOwner(store.profile().id); toast('Trakt conectado. Lo que dejes a medias se sincroniza.'); sync2.pull(true).catch(() => {}); fresh2(); return again(); } if (mine === turn) { toast('El código ha caducado. Pide otro.'); asking = ''; trDraw(); hold(trBox); }
+        if (await trakt.wait(d, () => mine === turn)) { sync2.reset(); await trakt.setOwner(store.profile().id); toast('Trakt conectado. Lo que dejes a medias se sincroniza.'); sync2.pull(true).then(() => toast('Tus listas ya están aquí.'), e => toast(e.message)); fresh2(); return again(); } if (mine === turn) { toast('El código ha caducado. Pide otro.'); asking = ''; trDraw(); hold(trBox); }
       } catch (e) { if (mine === turn) { toast(e.message); asking = ''; trDraw(); hold(trBox); } } } }, 'Entrar con mi cuenta');
     if (trakt.ready()) return trBox.replaceChildren(h('p', {}, 'Claves guardadas: ya tienes «Más vistas este mes» y los comentarios. Entra con tu cuenta para seguir en un aparato lo que dejas a medias en otro y ver tus recomendaciones. Trakt guardará qué ves.'), h('div', { class: 'actions' }, linkBtn, h('button', { onclick: async () => { await trakt.drop(); again(); } }, 'Quitar claves')));
     const a = h('input', { type: 'text', placeholder: 'Client ID', 'aria-label': 'Client ID de Trakt', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' }), b = h('input', { type: 'password', placeholder: 'Client Secret', 'aria-label': 'Client Secret de Trakt', autocomplete: 'off' });
@@ -1624,8 +1630,9 @@ store.openVault().then(() => {
   const lastOne = store.profiles().find(p => p.id === store.lastProfile());
   if (store.profiles().length < 2) enterAs(store.profiles()[0].id); else if (store.profiles().some(p => p.id === now)) enterAs(now); else if (store.shared('remember', false) && lastOne && !lastOne.pin) enterAs(lastOne.id); else who(false);
   window.__nemoReady = true;
-  sync2.start(ids => { // ha llegado algo de otro aparato
-    if (!here || document.querySelector('.player,.overlay')) return;
+  sync2.start((ids, lists) => { // ha llegado algo de otro aparato
+    if (!here) return; if (lists) kept.clear(); if (document.querySelector('.player,.overlay')) return;
+    if (lists && ((here.page === 'lista') || (here.page === '' && (!tv || document.activeElement === document.body || document.querySelector('#bar').contains(document.activeElement))))) { const y = scrollY; route(); setTimeout(() => scrollTo(0, y), 400); return; }
     if (here.page === '') { const was = document.activeElement, el = reshelf(was); if (el && el !== was && !was.isConnected) el.focus({ preventScroll: true }); }
     else if (here.page === 't' && document.activeElement === document.body && ids.some(id => decodeURIComponent(location.hash).includes(id))) { const y = scrollY; kept.clear(); route(); setTimeout(() => scrollTo(0, y), 400); }
   });
