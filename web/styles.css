@@ -333,7 +333,7 @@ button[aria-busy=true]{opacity:.55}
 /* Cuadrículas con las carátulas del mismo tamaño que las filas. */
 .grid{grid-template-columns:repeat(auto-fill,minmax(min(calc(clamp(196px,15.6vw,300px)*var(--cw,1)*.92),44%),1fr))}.tv .grid{grid-template-columns:repeat(auto-fill,minmax(calc(197px*var(--cw,1)),1fr))}@media(min-width:901px){html:not(.tv) .found .row{grid-template-columns:repeat(auto-fill,minmax(calc(clamp(168px,10.5vw,230px)*var(--cw,1)),1fr))}}
 /* Al bajar, la barra de arriba se oscurece para que el logo no se monte sobre los títulos. */
-html:not(.tv) #bar:before{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;bottom:-16px;pointer-events:none;opacity:0;transition:opacity .2s;background:linear-gradient(rgba(var(--deep),.97) 68%,rgba(var(--deep),0))}html.scrolled:not(.tv) #bar:before{opacity:1}@media(min-width:901px){[data-bar=lado] #bar:before{display:none}}
+html:not(.tv) #bar:before{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;bottom:-20px;pointer-events:none;opacity:0;transition:opacity .2s;background:linear-gradient(rgb(var(--deep)) calc(100% - 20px),rgba(var(--deep),0))}html.scrolled:not(.tv) #bar:before{opacity:1}@media(min-width:901px){[data-bar=lado] #bar:before{display:none}}
 .tools{display:flex;flex-wrap:wrap;gap:10px}.chipbtn{min-height:0;padding:10px 16px;font-size:.95rem;border-radius:99px}.chipbtn .ic{width:1.1em;height:1.1em}
 .lists{margin:0}.lists .btn{min-height:0;padding:10px 18px;border-radius:99px}.lists .btn[aria-current]{background:var(--ink);color:var(--bg)}.lists small{opacity:.7}
 .many{position:absolute;right:8px;bottom:8px;padding:3px 9px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;font-size:.75rem;font-weight:600}.sagafind input{max-width:460px}.endless .grid+div{margin-top:20px}.endless h2{margin:0 0 14px}
@@ -342,3 +342,6 @@ html:not(.tv) #bar:before{content:"";position:absolute;z-index:-1;left:0;right:0
 .saga .art b{align-content:center}.saga .art b small{display:block;margin-top:6px;font-size:.78em;font-weight:500;opacity:.92}
 .shelf>h2{display:flex;align-items:baseline;gap:14px}.seeall{font-size:.9rem;font-weight:600;color:var(--brass);text-decoration:none;line-height:1}.seeall:hover{text-decoration:underline}.tv .seeall{display:none}
 @media(max-width:600px){.saga .art b{font-size:.95rem;padding:8px}.saga .art b small{font-size:.74em;margin-top:3px}.many{font-size:.66rem;right:6px;bottom:6px;padding:2px 7px}}
+.sagatall .many{left:8px;right:auto;bottom:8px;top:auto}.seecard.tall .art{aspect-ratio:2/3}.seecard.tall .art b{display:grid}
+/* iPhone: que no asome nada por debajo del menú. */
+@media(max-width:900px){#nav:after{content:"";position:absolute;left:0;right:0;top:100%;height:120px;background:rgb(var(--deep))}}
