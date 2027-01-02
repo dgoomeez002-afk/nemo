@@ -1,3 +1,4 @@
 Novedades
-- Nuevo apartado Ajustes › Descargas en todos los aparatos: qué hay descargado y cuánto falta.
-- Android (tele y móvil): ya se pueden descargar tus archivos de AllDebrid y verlos sin conexión. Siguen bajando aunque cierres Nemo.
+- «Descargas» ya está en el menú. En el móvil incluye también tus archivos de AllDebrid, y Ajustes pasa arriba, junto al perfil.
+- Descarga desde la ficha de una película, serie o episodio, si lo tienes en tu AllDebrid.
+- Botón para borrar todas las descargas de una vez.
